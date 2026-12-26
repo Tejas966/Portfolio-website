@@ -56,7 +56,7 @@ export function createScene(canvas: HTMLCanvasElement, { root, onState }: SceneO
     clock.end();
     const unit = height / (2 * state.camera.tanHalfFov * state.camera.distance);
     page.pupil = { x: ((state.shift[0] + 1) / 2) * width, y: ((1 - state.shift[1]) / 2) * height, radius: state.eye * state.iris > 0.05 ? 2.6 * unit : 0 };
-    if (!live) { live = true; onState('live'); }
+    if (!live) { live = true; canvas.style.visibility = ''; onState('live'); }
   };
 
   const loop = (now: number) => {
@@ -84,6 +84,7 @@ export function createScene(canvas: HTMLCanvasElement, { root, onState }: SceneO
     stop();
     renderer = null; // its objects went with the context
     live = false;
+    canvas.style.visibility = 'hidden'; // a canvas without its context can show as white: no fading that out
     onState(++losses > MAX_LOSSES ? 'stop' : 'still');
   };
   const onRestored = () => { if (losses <= MAX_LOSSES && build()) start(); };

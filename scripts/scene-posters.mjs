@@ -6,12 +6,13 @@ import { chromium } from '@playwright/test';
 const out = 'public/images/scene';
 mkdirSync(out, { recursive: true });
 // `film` is the moment (director/film.ts). `box` is the element the page centres the picture on, in CSS pixels.
+// `small` adds a second file for phones.
 const pictures = [
   { name: 'eye', film: 0, width: 1600, height: 1100, box: [727, 413] },
-  { name: 'veto', film: 1, width: 1400, height: 1000, veto: true },
-  { name: 'rings', film: 2, width: 1400, height: 1000 },
-  { name: 'survey', film: 3, width: 1400, height: 1000 },
-  { name: 'sign', film: 5, width: 1400, height: 1000 },
+  { name: 'veto', film: 1, width: 1400, height: 1000, veto: true, small: true },
+  { name: 'rings', film: 2, width: 1400, height: 1000, small: true },
+  { name: 'survey', film: 3, width: 1400, height: 1000, small: true },
+  { name: 'sign', film: 5, width: 1400, height: 1000, small: true },
   { name: 'rest', film: 7, width: 1400, height: 900, crop: [588, 141, 840, 600] },
 ];
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
@@ -33,7 +34,7 @@ await Promise.all([0, 1].map(async (worker) => {
       createScene(document.querySelector('canvas'), { root: document.querySelector('main'), onState() {} });
     });
     await page.waitForFunction(() => window.__scene?.ready(), null, { timeout: 15000 });
-    const png = await page.evaluate(async ({ film, veto, crop }) => {
+    const files = await page.evaluate(async ({ film, veto, crop, small }) => {
       const scene = window.__scene, strip = document.querySelector('[data-veto-strip]');
       if (strip) strip.dataset.approach = '0.5';
       scene.step({ tier: 'high', progress: film, frames: 1, dt: 1 / 60 });
@@ -55,10 +56,18 @@ await Promise.all([0, 1].map(async (worker) => {
       for (let i = 0; i <= 10; i++) g.addColorStop(i / 10, `rgba(0,0,0,${(1 + Math.cos((Math.PI * i) / 10)) / 2})`);
       c.fillStyle = g;
       c.fillRect(-1, -1, 2, 2);
-      return to.toDataURL('image/webp', 0.6).split(',')[1];
+      const less = document.createElement('canvas');
+      less.width = 900; less.height = Math.round((900 * ch) / cw);
+      const l = less.getContext('2d');
+      l.imageSmoothingQuality = 'high';
+      l.drawImage(to, 0, 0, less.width, less.height);
+      return (small ? [to, less] : [to]).map((c) => c.toDataURL('image/webp', 0.6).split(',')[1]);
     }, p);
-    writeFileSync(`${out}/${p.name}.webp`, Buffer.from(png, 'base64'));
-    console.log(`${p.name}: ${(statSync(`${out}/${p.name}.webp`).size / 1024).toFixed(0)} KB`);
+    files.forEach((data, i) => {
+      const file = `${out}/${p.name}${i ? '-small' : ''}.webp`;
+      writeFileSync(file, Buffer.from(data, 'base64'));
+      console.log(`${file}: ${(statSync(file).size / 1024).toFixed(0)} KB`);
+    });
     await page.close();
   }
 }));

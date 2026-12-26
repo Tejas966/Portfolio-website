@@ -7,9 +7,17 @@ import InvariantCanvas from '../../scene/InvariantCanvas';
 
 const numerals = ['I', 'II', 'III', 'IV'];
 
-/** An empty stretch of page. The scene plays its own moments here, so it never has to compete with the words. */
+/**
+ * A stretch of page without words, where the scene plays its own moments. Where it can't run, a picture of that
+ * moment takes its place. While the picture is hidden, `loading="lazy"` keeps it from being fetched.
+ */
 function Gap({ scene }: { scene: 'veto' | 'rings' | 'survey' | 'sign' }) {
-  return <div className={`cc-gap cc-gap--${scene}`} aria-hidden="true" />;
+  const src = `/images/scene/${scene}`;
+  return (
+    <div className={`cc-gap cc-gap--${scene}`} aria-hidden="true">
+      <img loading="lazy" decoding="async" src={`${src}.webp`} srcSet={`${src}-small.webp 900w, ${src}.webp 1400w`} sizes="(max-width: 899px) 300px, 1400px" width={1400} height={1000} alt="" />
+    </div>
+  );
 }
 
 function Hero() {

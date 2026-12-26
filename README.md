@@ -58,7 +58,7 @@ How it's put together:
 - `config.ts` holds every number, typed. `ledger.ts`, `formations.ts`, `quality.ts` and `director/` are plain functions with tests.
 - `director/` turns scroll position into a camera and a state. `engine/` and `shaders/` draw it. `InvariantCanvas.tsx` is the only React part.
 - **Quality.** It starts at 60,000 particles and climbs to 500,000, or 2 million on large screens, while frames stay on time. When they don't, it gives up resolution first, then light-bending detail, then particles.
-- **Stills.** Without WebGL2, with reduced motion or data saver, or when the lowest setting can't hold 30 fps, the page shows pictures rendered from the scene instead.
+- **Stills.** Without WebGL2, with reduced motion or data saver, or when the lowest setting can't hold 30 fps, the page shows pictures rendered from the scene instead: one for each moment, loaded as you reach it, so the page still looks finished.
 - It stops in a hidden tab, rebuilds after a lost graphics context, and frees everything when you leave the page.
 
 With `npm run dev` running and Chrome installed, two scripts photograph the scene. Run the second again after changing how it looks:
