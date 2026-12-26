@@ -23,6 +23,9 @@ export const config = {
     maxSteps: 170,
   },
 
+  /** Lens radius sampled inside the ray march. Only a trace of softness: real defocus is a separate pass. */
+  lensJitter: 0.1,
+
   /** The iris: an accretion disc from just outside the innermost stable orbit to its dark limbal edge. */
   iris: {
     inner: 3.35,
@@ -60,33 +63,57 @@ export const config = {
     /** Spring rate of the capture onto an orbit (1/s). */
     capture: 0.95,
     /** Share of vetoes that burn crimson, times the particle count: keeps a few dozen in view on every tier. */
-    sparks: 15000,
+    sparks: 11000,
     rippleRadius: 2.2,
     ripples: 16000,
+    /** Average drawn size budget in pixels: bigger blur discs are thinned out to stay inside it. */
+    fillSize: 5,
     /** Brightness at 100,000 particles. It falls as count^-0.8, so the look doesn't change with quality. */
     gain: 0.56,
     rippleGain: 0.030,
-    /** Light left over directly behind a word. */
-    behindWords: 0.14,
   },
 
-  hero: {
-    distance: 62,
-    elevation: 0.86,
-    azimuth: 0.35,
-    fovY: 0.52,
-    /** Fallback eye centre when the page gives no anchor (NDC, wide and tall screens). */
-    anchorWide: [0.5, 0.1] as const,
-    anchorTall: [0, 0.52] as const,
-    /** Lid-to-lid width as a fraction of the viewport width. */
-    spanWide: 0.5,
-    spanTall: 0.96,
-  },
+  /** Formations. Rings are statements: rows of slots, some left empty because the data is missing. */
+  rings: { count: 8, first: 5.5, gap: 1.02, rise: 0.36, slots: 14, slotsPerRing: 5, empty: 0.12, light: 0.30 },
+  survey: { inner: 3.9, outer: 13.2, light: 0.62, flagged: 1.9 },
+  /** The monogram: letter height, and how far its points scatter along the rays of its one true viewpoint. */
+  sign: { distance: 60, azimuth: 1.9, elevation: 0.34, size: 9, depth: 38, light: 0.30 },
+  rest: { radius: 6.1, orbit: 7.3, light: 0.35 },
+  note: { text: 'Σ debits − Σ credits = 0', radius: 7.6, light: 0.42, holdSeconds: 3, showSeconds: 5 },
+  /** Spring rate of matter flying into a shape (1/s). Each particle varies around it, so they arrive as a flock. */
+  shapeRate: 2.5,
 
-  lens: { aperture: 0.16 },
+  /** The one large ember refused in Chapter I: where it strikes, in NDC of the veto shot. */
+  ember: { wide: [-0.46, 0.04], tall: [0.02, -0.34], fragments: 220 },
+
+  /** Seconds the eye takes to open on arrival. */
+  opening: 2.6,
+
+  /**
+   * The film. Angles in radians, distances in r_s. `span` is the lid-to-lid width as a share of the screen
+   * width; `shift` is where the hole sits in NDC. Both come as [wide, tall]. Light values are multipliers.
+   */
+  shots: [
+    { stop: 'hero', el: 0.86, az: 0.35, d: 62, span: [0.5, 0.96], shift: [[0.5, 0.1], [0, 0.52]], open: 1, lids: 1, iris: 1, cold: 1, dust: 1, eye: 1, mass: 1, aperture: 0.16, focus: -2, exposure: 1 },
+    { stop: 'veto', el: 0.46, az: 0.95, d: 23, span: [1.15, 2.0], shift: [[0.52, 0.06], [0.1, 0.34]], open: 1, lids: 0.8, iris: 0.62, cold: 0.6, dust: 0.85, eye: 1, mass: 1, aperture: 0.55, focus: -8.6, exposure: 1 },
+    { stop: 'vetoText', el: 0.48, az: 1.05, d: 25, span: [1.05, 1.8], shift: [[0.6, 0.1], [0.1, 0.4]], open: 1, lids: 0.8, iris: 0.45, cold: 0.5, dust: 0.6, eye: 0.8, mass: 1, aperture: 0.55, focus: -8.6, exposure: 0.6 },
+    { stop: 'rings', el: 0.61, az: 1.5, d: 46, span: [0.86, 1.45], shift: [[0, -0.04], [0, 0.02]], open: 1, lids: 0, iris: 0.05, cold: 0.45, dust: 0.10, eye: 1, mass: 1, aperture: 0.16, focus: -6, exposure: 1, rings: 1 },
+    { stop: 'ringsText', el: 0.55, az: 1.66, d: 42, span: [1.05, 1.7], shift: [[0.12, -0.04], [0, 0.1]], open: 1, lids: 0, iris: 0.05, cold: 0.4, dust: 0.08, eye: 0.7, mass: 1, aperture: 0.34, focus: -10, exposure: 0.6, rings: 1 },
+    { stop: 'survey', el: 1.36, az: 1.7, d: 74, span: [0.84, 1.12], shift: [[0, 0], [0, 0]], open: 1, lids: 0, iris: 0, cold: 0.12, dust: 0, eye: 1, mass: 1, aperture: 0.05, focus: 0, exposure: 1, survey: 1 },
+    { stop: 'surveyText', el: 1.28, az: 1.78, d: 70, span: [0.9, 1.2], shift: [[0.1, 0], [0, 0.1]], open: 1, lids: 0, iris: 0, cold: 0.12, dust: 0, eye: 0.7, mass: 1, aperture: 0.05, focus: 0, exposure: 0.55, survey: 1 },
+    { stop: 'quiet', el: 0.7, az: 1.8, d: 120, span: [0.24, 0.42], shift: [[0.88, -0.74], [0.82, -0.86]], open: 0.9, lids: 1, iris: 1, cold: 1, dust: 0.7, eye: 1, mass: 1, aperture: 0.6, focus: -14, exposure: 0.25 },
+    { stop: 'sign', el: 0.34, az: 1.9, d: 60, span: [1.0, 1.9], shift: [[0, 0], [0, 0]], open: 1, lids: 0, iris: 0, cold: 0, dust: 0, eye: 0, mass: 0, aperture: 0, focus: 0, exposure: 1, sign: 1 },
+    { stop: 'signText', el: 0.52, az: 2.3, d: 64, span: [0.8, 1.5], shift: [[0.2, 0.1], [0, 0.2]], open: 1, lids: 0.4, iris: 0.2, cold: 0.2, dust: 0.5, eye: 0.5, mass: 0.6, aperture: 0.5, focus: 6, exposure: 0.32, sign: 0.35 },
+    { stop: 'quiet2', el: 0.75, az: 2.5, d: 120, span: [0.22, 0.4], shift: [[0.84, 0.56], [0.74, 0.66]], open: 0.9, lids: 1, iris: 1, cold: 1, dust: 0.7, eye: 1, mass: 1, aperture: 0.6, focus: -14, exposure: 0.25 },
+    { stop: 'quiet3', el: 0.72, az: 2.62, d: 120, span: [0.24, 0.42], shift: [[0.82, 0.3], [0.74, 0.5]], open: 0.8, lids: 1, iris: 1, cold: 1, dust: 0.7, eye: 1, mass: 1, aperture: 0.6, focus: -14, exposure: 0.25 },
+    { stop: 'rest', el: 0.5, az: 2.8, d: 56, span: [0.62, 0.9], shift: [[0.44, 0.02], [0, -0.62]], open: 0.5, lids: 1, iris: 0.16, cold: 0.1, dust: 0, eye: 1, mass: 1, aperture: 0.1, focus: -2, exposure: 0.95, rest: 1 },
+  ],
 
   /** Weight of a new ray-marched frame while things move: lower is smoother, higher is more responsive. */
   temporalBlend: 0.12,
+
+  /** Brightest linear light allowed behind a word. Keeps the site's dimmest text above 4.5:1 whatever passes. */
+  wordCap: 0.022,
 
   grade: { exposure: 1, bloom: 0.055, vignette: 0.42, aberration: 0.0016, grain: 0.02 },
 } as const;

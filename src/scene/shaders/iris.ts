@@ -40,71 +40,93 @@ float keep(float k, float r, float px) { return 1.0 - smoothstep(0.25, 0.6, k * 
 `;
 
 /**
- * The iris, drawn once into a polar map: angle across, radius up. It is far too much noise to repeat for
- * every ray, and compiling it inside the ray loop stalls Windows for seconds.
+ * The iris is drawn once into a polar map: angle across, radius up. It is far too much noise to repeat for
+ * every ray. It is also too much for one shader: a driver can spend most of a second translating a long one.
+ * So a tiny shader draws one field of noise at a time, and a simple one puts the picture together.
  */
+export interface Field {
+  /** Which field texture, and which of its channels. */
+  layer: number; channel: number;
+  /** Cells per radian across the streams, cells per e-fold along them, seed, sideways offset. */
+  stream: [number, number, number, number];
+  /** How strongly each channel of layer 0 (the warp) bends the streams before the noise is read. */
+  warp?: [number, number, number, number];
+  /** Winds the field into arcs instead of radial streams; `still` ignores the inward curl too. */
+  wind?: number; still?: boolean;
+}
+
+export const FIELD_LAYERS = 6;
+const bend: Field['warp'] = [0.2, 0.055, 0.02, 0];
+const strand = (sign: number): Field['warp'] => [0, 0, 0, 0.3 * sign];
+export const fields: Field[] = [
+  // Layer 0: the warp itself.
+  { layer: 0, channel: 0, stream: [2.1, 1.7, 3, 0] }, { layer: 0, channel: 1, stream: [7, 3.2, 9, 0] },
+  { layer: 0, channel: 2, stream: [23, 6, 15, 0] }, { layer: 0, channel: 3, stream: [3, 2.2, 300, 0] },
+  // Streams at five scales; coarse ones bunch the fine ones into bundles, like the fibres of a real iris.
+  { layer: 1, channel: 0, stream: [9, 0.9, 21, 0], warp: bend }, { layer: 1, channel: 1, stream: [27, 1.2, 37, 0], warp: bend },
+  { layer: 1, channel: 2, stream: [66, 1.6, 51, 0], warp: bend }, { layer: 1, channel: 3, stream: [150, 2.2, 77, 0], warp: bend },
+  // The finest scale, two shifted copies for relief, and crypts.
+  { layer: 2, channel: 0, stream: [330, 3, 91, 0], warp: bend }, { layer: 2, channel: 1, stream: [27, 1.2, 37, 0.014], warp: bend },
+  { layer: 2, channel: 2, stream: [66, 1.6, 51, 0.0045], warp: bend }, { layer: 2, channel: 3, stream: [6.5, 3.4, 113, 0], warp: bend },
+  // Knots, two scales of dust lane, and the haze between the cold orbits.
+  { layer: 3, channel: 0, stream: [34, 9, 171, 0], warp: bend }, { layer: 3, channel: 1, stream: [1.7, 6, 143, 0], wind: 1.6, still: true },
+  { layer: 3, channel: 2, stream: [5, 17, 151, 0], wind: 1.6, still: true }, { layer: 3, channel: 3, stream: [8, 34, 201, 0], still: true },
+  // Loose strands above and below the plane.
+  { layer: 4, channel: 0, stream: [31, 0.9, 305, 0], warp: strand(1) }, { layer: 4, channel: 1, stream: [6, 1.6, 302, 0], warp: strand(1) },
+  { layer: 4, channel: 2, stream: [130, 3, 309, 0], warp: strand(1) },
+  { layer: 5, channel: 0, stream: [31, 0.9, 405, 0], warp: strand(-1) }, { layer: 5, channel: 1, stream: [6, 1.6, 402, 0], warp: strand(-1) },
+  { layer: 5, channel: 2, stream: [130, 3, 409, 0], warp: strand(-1) },
+];
+
+export const fieldMap = head + /* glsl */ `
+uniform sampler2D uWarp;
+uniform vec4 uStream, uBend;
+uniform float uWind, uCurl;
+out vec4 o;
+void main() {
+  float r = mix(${n(iris.mapInner)}, OUTER, vUv.y), lr = log(r / INNER);
+  // Streams curl as they fall in: inner matter has run further round.
+  float a = vUv.x * TAU + 0.42 * exp(-lr * 1.9) * uCurl + uWind * lr;
+  a += dot(texelFetch(uWarp, ivec2(gl_FragCoord.xy), 0) - 0.5, uBend);
+  o = vec4(around(a + uStream.w, lr, uStream.x, uStream.y, uStream.z));
+}`;
+
 export const irisMap = head + /* glsl */ `
 uniform vec3 uEmber, uBrass, uIce, uTeal;
-uniform int uCount;   // always 1
-// cells per radian across, cells per e-fold along, seed, sideways offset
-const vec3 WARP[3] = vec3[3](vec3(2.1, 1.7, 3.0), vec3(7.0, 3.2, 9.0), vec3(23.0, 6.0, 15.0));
-const vec4 STREAM[12] = vec4[12](
-  vec4(9.0, 0.9, 21.0, 0.0), vec4(27.0, 1.2, 37.0, 0.0), vec4(66.0, 1.6, 51.0, 0.0), vec4(150.0, 2.2, 77.0, 0.0), vec4(330.0, 3.0, 91.0, 0.0),
-  vec4(27.0, 1.2, 37.0, 0.014), vec4(66.0, 1.6, 51.0, 0.0045),
-  vec4(6.5, 3.4, 113.0, 0.0), vec4(34.0, 9.0, 171.0, 0.0),
-  vec4(1.7, 6.0, 143.0, 0.0), vec4(5.0, 17.0, 151.0, 0.0), vec4(8.0, 34.0, 201.0, 0.0));
+uniform sampler2D uLayer0, uLayer1, uLayer2, uLayer3, uLayer4, uLayer5;
 layout(location = 0) out vec4 oWarm;   // light of the warm streams, and how much they cover
 layout(location = 1) out vec4 oRest;   // cold share, cold haze, strands above, strands below
 
-float strands(float a0, float r, float px, float seed) {
-  float lr = log(r / INNER);
-  float a = a0 + 0.42 * exp(-lr * 1.9);
-  a += (around(a, lr, 3.0, 2.2, seed) - 0.5) * 0.30;
-  float s = ridge(around(a, lr, 31.0, 0.9, seed + 5.0));
-  float t = smoothstep(0.72, 0.99, s) * smoothstep(0.42, 0.62, around(a, lr, 6.0, 1.6, seed + 2.0)) * (0.4 + 0.6 * mix(0.5, around(a, lr, 130.0, 3.0, seed + 9.0), keep(130.0, r, px)));
-  t *= smoothstep(COLLAR, COLLAR + 0.9, r) * (1.0 - smoothstep(LIMBUS - 3.6, LIMBUS - 1.6, r));
-  return t;
+float strands(vec3 f, float r, float px) {
+  float t = smoothstep(0.72, 0.99, ridge(f.x)) * smoothstep(0.42, 0.62, f.y) * (0.4 + 0.6 * mix(0.5, f.z, keep(130.0, r, px)));
+  return t * smoothstep(COLLAR, COLLAR + 0.9, r) * (1.0 - smoothstep(LIMBUS - 3.6, LIMBUS - 1.6, r));
 }
 
 void main() {
-  float a0 = vUv.x * TAU, r = mix(${n(iris.mapInner)}, OUTER, vUv.y);
+  float r = mix(${n(iris.mapInner)}, OUTER, vUv.y), lr = log(r / INNER);
   float px = TAU * r / ${n(iris.mapWidth)} * 1.5;
-  float lr = log(r / INNER);
-  // Streams curl as they fall in: inner matter has run further round.
-  float a = a0 + 0.42 * exp(-lr * 1.9);
-  // One noise call inside each loop: written out, the compiler would inline two dozen copies.
-  // uCount is a uniform so the loops can't be unrolled.
-  float w[3];
-  for (int i = 0; i < 3 * uCount; i++) w[i] = around(a, lr, WARP[i].x, WARP[i].y, WARP[i].z);
-  float w1 = w[0], w2 = w[1];
-  a += (w1 - 0.5) * 0.20 + (w2 - 0.5) * 0.055 + (w[2] - 0.5) * 0.020;
-
-  // Streams at five scales (coarse ones bunch the fine ones into bundles), the same two shifted sideways
-  // for relief, then crypts, knots, dust lanes and the haze between the cold orbits.
-  float v[12];
-  for (int i = 0; i < 12 * uCount; i++) {
-    float base = i == 11 ? a0 : i > 8 ? a0 + 1.6 * lr : a;
-    v[i] = around(base + STREAM[i].w, lr, STREAM[i].x, STREAM[i].y, STREAM[i].z);
-  }
-  float f1 = ridge(v[0]), f2 = ridge(v[1]);
-  float f3 = mix(0.30, ridge(v[2]), keep(66.0, r, px));
-  float f4 = mix(0.30, ridge(v[3]), keep(150.0, r, px));
-  float f5 = mix(0.30, ridge(v[4]), keep(330.0, r, px));
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec4 warp = texelFetch(uLayer0, at, 0), f_a = texelFetch(uLayer1, at, 0), f_b = texelFetch(uLayer2, at, 0), f_c = texelFetch(uLayer3, at, 0);
+  float w1 = warp.x, w2 = warp.y;
+  float f1 = ridge(f_a.x), f2 = ridge(f_a.y);
+  float f3 = mix(0.30, ridge(f_a.z), keep(66.0, r, px));
+  float f4 = mix(0.30, ridge(f_a.w), keep(150.0, r, px));
+  float f5 = mix(0.30, ridge(f_b.x), keep(330.0, r, px));
   // Relief: each fibre is lit from one side, like a macro photograph with a low key light.
-  float relief = clamp(1.0 + 1.15 * (ridge(v[5]) - f2) + 1.0 * (ridge(v[6]) - f3) * keep(66.0, r, px), 0.12, 2.4);
+  float relief = clamp(1.0 + 1.15 * (ridge(f_b.y) - f2) + 1.0 * (ridge(f_b.z) - f3) * keep(66.0, r, px), 0.12, 2.4);
   float bundle = 0.35 + 0.65 * f1;
   float fibre = 0.05 + bundle * (0.30 * f2 + 0.42 * f3 * (0.35 + f2) + 0.62 * f4 * (0.25 + f3) + 0.40 * f5 * (0.3 + f4));
 
   // Crypts: dark lens-shaped openings between bundles. Lanes: cooler dust sheared into arcs.
-  float crypt = smoothstep(0.56, 0.70, v[7]) * smoothstep(0.34, 0.50, lr) * smoothstep(1.05, 0.80, lr);
-  float lane = smoothstep(0.48, 0.68, 0.6 * v[9] + 0.4 * v[10]);
-  float knot = smoothstep(0.70, 0.86, v[8]) * f3;
+  float crypt = smoothstep(0.56, 0.70, f_b.w) * smoothstep(0.34, 0.50, lr) * smoothstep(1.05, 0.80, lr);
+  float lane = smoothstep(0.48, 0.68, 0.6 * f_c.y + 0.4 * f_c.z);
+  float knot = smoothstep(0.70, 0.86, f_c.x) * f3;
 
   // Two populations. Warm streams fall towards the collarette; past it, cold matter keeps exact circles.
   // The border frays fibre by fibre: each stream crosses over at its own radius.
   float edge = COLLAR + (w2 - 0.5) * 1.0 + (f2 - 0.35) * 0.45 + (f4 - 0.3) * 0.25;
   float cold = 1.0 - smoothstep(edge - 0.62, edge + 0.40, r);
-  float haze = 0.10 + 0.22 * v[11] + 0.16 * f3;
+  float haze = 0.10 + 0.22 * f_c.w + 0.16 * f3;
 
   float rise = smoothstep(INNER - 0.22, INNER + 0.12, r);
   float limb = 1.0 - smoothstep(LIMBUS - 1.9, LIMBUS, r + (w1 - 0.5) * 0.7 + (f2 - 0.3) * 0.25);
@@ -128,9 +150,7 @@ void main() {
 
   float dust = clamp((1.0 - cold) * (0.30 + 0.55 * fibre + 0.35 * lane), 0.0, 0.94) * rise * (1.0 - smoothstep(LIMBUS - 1.5, OUTER, r));
   oWarm = vec4(light, dust);
-  vec2 s;
-  for (int i = 0; i < 2 * uCount; i++) s[i] = strands(a0, r, px, 300.0 + 100.0 * float(i));
-  oRest = vec4(cold * rise, haze, s);
+  oRest = vec4(cold * rise, haze, strands(texelFetch(uLayer4, at, 0).xyz, r, px), strands(texelFetch(uLayer5, at, 0).xyz, r, px));
 }`;
 
 /** The eyelids: light passed (alpha) and the light their edge catches (rgb), over the image plane. */

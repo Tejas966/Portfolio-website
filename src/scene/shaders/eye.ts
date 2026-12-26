@@ -11,7 +11,7 @@ in vec2 vUv;
 out vec4 o;
 uniform vec2 uRes, uJitter, uLens, uTan, uShift;
 uniform vec3 uCam, uRight, uUp, uForward, uEmber, uBrass, uIce, uTeal;
-uniform float uAperture, uDistance, uOpen, uTime;
+uniform float uDistance, uOpen, uTime, uLidMix, uIris, uCold, uEye, uMass;
 uniform sampler2D uWarm, uRest, uLids;
 
 const float FAR = ${n(ray.farRadius)};
@@ -42,14 +42,14 @@ Matter irisAt(vec3 p, vec3 dir, float px) {
   float line = mix(0.34, exp(-off * off * 26.0), 1.0 - smoothstep(0.022, 0.050, px));
   float orbit = rest.y + line * (0.10 + level) * 1.05;
   vec3 cool = mix(uTeal * 0.42, uIce, smoothstep(0.12, 0.85, orbit));
-  vec3 light = warm.rgb + cool * orbit * (0.55 + 0.75 * orbit) * rest.x * 1.5;
+  vec3 light = warm.rgb * uIris + cool * orbit * (0.55 + 0.75 * orbit) * rest.x * 1.5 * uCold;
 
   // Doppler beaming and gravitational dimming for circular orbits.
   float beta = min(0.62, sqrt(0.5 / max(r - 1.0, 0.6)));
   vec3 vel = vec3(-p.z, 0.0, p.x) / r * beta;
   float shift = sqrt(max(1.0 - 1.0 / r, 0.05)) * sqrt(1.0 - beta * beta) / (1.0 + dot(vel, dir));
   light *= pow(shift * 1.12, ${n(iris.beaming)});
-  return Matter(light, clamp(warm.a + rest.x * (0.45 + 0.35 * line), 0.0, 0.94));
+  return Matter(light, clamp(warm.a * min(1.0, uIris * 2.0) + rest.x * (0.45 + 0.35 * line) * min(1.0, uCold * 2.0), 0.0, 0.94));
 }
 
 // A few long strands float above the plane, so the iris has relief and parallax like a real one.
@@ -59,7 +59,7 @@ Matter strandsAt(vec3 p, float px, bool above) {
   vec2 rest = textureLod(uRest, polar(p, r), blur(r, px)).zw;
   float t = above ? rest.x : rest.y;
   vec3 c = mix(uEmber * vec3(0.8, 0.9, 0.8), uBrass, smoothstep(LIMBUS - 2.0, COLLAR, r));
-  return Matter(c * t * 1.5 * pow(INNER / r, 0.8), t * 0.75);
+  return Matter(c * t * 1.5 * pow(INNER / r, 0.8) * uIris, t * 0.75 * min(1.0, uIris * 2.0));
 }
 
 // ── background ─────────────────────────────────────────
@@ -98,7 +98,7 @@ void main() {
   float px = 2.0 * uTan.y * uDistance / uRes.y;         // one pixel, in r_s
 
   // Thin lens focused on the front of the pupil.
-  vec2 disk = sqrt(uLens.x) * vec2(cos(uLens.y * TAU), sin(uLens.y * TAU)) * uAperture;
+  vec2 disk = sqrt(uLens.x) * vec2(cos(uLens.y * TAU), sin(uLens.y * TAU)) * ${n(config.lensJitter)};
   float focus = uDistance - 2.0;
   vec3 pin = normalize(uForward + uRight * ndc.x * uTan.x + uUp * ndc.y * uTan.y);
   vec3 defocus = (uRight * disk.x + uUp * disk.y) * 0.05;
@@ -112,10 +112,10 @@ void main() {
   bool captured = false;
   int passes = 0;
 
-  if (b2 < FAR * FAR) {
-    vec3 x = origin + v * (tca - sqrt(FAR * FAR - b2));
+  if (uEye > 0.002 && b2 < FAR * FAR) {
+    vec3 x = origin + v * max(0.0, tca - sqrt(FAR * FAR - b2));
     vec3 cr = cross(x, v);
-    float h2 = dot(cr, cr);
+    float h2 = dot(cr, cr) * uMass;
     for (int i = 0; i < ${ray.maxSteps}; i++) {
       float r2 = dot(x, x), r = sqrt(r2);
       if (r < 1.0) { captured = true; break; }
@@ -134,11 +134,12 @@ void main() {
         float g0 = from.y - slope * length(from.xz), g1 = x.y - slope * length(x.xz);
         if (g0 * g1 < 0.0) {
           vec3 at = mix(from, x, g0 / (g0 - g1));
-          Matter m;
+          Matter m = Matter(vec3(0.0), 0.0);
           if (s == 1) {
             // From the third image on, the iris is thinner than any pixel: it only breaks into dashes.
-            if (++passes > 2) continue;
-            m = irisAt(at, normalize(v), px);
+            // (A plain branch on purpose: 'continue' in this nested loop could hang an NVIDIA driver.)
+            passes++;
+            if (passes < 3) m = irisAt(at, normalize(v), px);
           } else m = strandsAt(at, px, slope > 0.0);
           light += m.light * clear;
           clear *= 1.0 - m.dust;
@@ -152,12 +153,15 @@ void main() {
 
   vec3 rim;
   float pass = lids(plane, rim);
+  pass = mix(1.0, pass, uLidMix);
+  rim *= uLidMix * uIris;
   vec3 sky = captured ? vec3(0.0) : stars(normalize(v + defocus * 0.72), px / uDistance);   // a smaller blur circle than the true one, or they'd dissolve
   // Dust hides stars close to the eye, and the sky empties again before it reaches the page's text.
   float veil = smoothstep(0.7, 1.2, length(plane / vec2(${n(lids.halfWidth)}, 10.0)));
   float sideways = length(plane / vec2(${n(lids.halfWidth)}, 10.0));
   sky *= 1.0 - smoothstep(1.15, 1.9, sideways);
-  light = light * pass + (captured ? vec3(0.0) : rim) * clear + sky * clear * mix(pass * 0.5, 1.0, veil);
+  sky *= min(1.0, uIris * 2.0);
+  light = uEye * (light * pass + (captured ? vec3(0.0) : rim) * clear + sky * clear * mix(pass * 0.5, 1.0, veil));
   // Alpha marks the pupil, so the print can keep it the darkest thing on the page.
-  o = vec4(min(light, vec3(40.0)), captured ? pass * clear : 0.0);
+  o = vec4(min(light, vec3(40.0)), captured ? pass * clear * min(1.0, uEye) : 0.0);
 }`;

@@ -30,7 +30,9 @@ export class Program {
     return this.checked || !this.gl.getExtension('KHR_parallel_shader_compile') || !!this.gl.getProgramParameter(this.handle, COMPLETION_STATUS);
   }
 
-  private check() {
+  /** Asks the driver about the program. The answer waits for everything queued before it, so ask while the GPU is idle. */
+  check() {
+    if (this.checked) return;
     const { gl } = this;
     this.checked = true;
     if (!gl.getProgramParameter(this.handle, gl.LINK_STATUS) && !gl.isContextLost()) {
@@ -44,7 +46,7 @@ export class Program {
     return this.locations.get(name)!;
   }
 
-  use() { if (!this.checked) this.check(); this.gl.useProgram(this.handle); return this; }
+  use() { this.check(); this.gl.useProgram(this.handle); return this; }
   boxes(name: string, v: readonly (readonly number[])[]) { if (v.length) this.gl.uniform4fv(this.loc(name), v.flat()); return this; }
   i(name: string, v: number) { this.gl.uniform1i(this.loc(name), v); return this; }
   f(name: string, ...v: number[]) {
@@ -55,6 +57,7 @@ export class Program {
     else gl.uniform3f(l, v[0], v[1], v[2]);
     return this;
   }
+  v4(name: string, x: number, y: number, z: number, w: number) { this.gl.uniform4f(this.loc(name), x, y, z, w); return this; }
   tex(name: string, unit: number, texture: WebGLTexture) {
     const { gl } = this;
     gl.activeTexture(gl.TEXTURE0 + unit);
@@ -82,8 +85,8 @@ export function createTarget(gl: GL, width: number, height: number): Target {
   return { fbo, tex, width, height };
 }
 
-/** Draws a shader once into textures and keeps only the textures. */
-export function bake(gl: GL, program: Program, width: number, height: number, outputs: number, wrapX: number): WebGLTexture[] {
+/** Draws a shader once into textures and keeps only the textures. `inputs` arrive as uLayer0, uLayer1, … */
+export function bake(gl: GL, program: Program, width: number, height: number, outputs: number, wrapX: number, inputs: readonly WebGLTexture[] = []): WebGLTexture[] {
   const fbo = gl.createFramebuffer()!;
   const textures = Array.from({ length: outputs }, (_, i) => {
     const t = gl.createTexture()!;
@@ -101,6 +104,7 @@ export function bake(gl: GL, program: Program, width: number, height: number, ou
   gl.viewport(0, 0, width, height);
   gl.disable(gl.BLEND);
   program.use();
+  inputs.forEach((t, i) => program.tex(`uLayer${i}`, i, t)); // after the outputs exist: creating them borrows a texture unit
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.deleteFramebuffer(fbo);
   textures.forEach((t) => { gl.bindTexture(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D); });

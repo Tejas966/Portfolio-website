@@ -1,7 +1,8 @@
 import { config, hexToLinear } from '../config';
-import type { SceneState } from '../director';
+import { signCamera, type SceneState } from '../director';
+import { LIST_SIDE, monogramPoints, notePoints, SURVEY_COUNT } from '../formations';
 import { amount } from '../ledger';
-import { matterFragment, matterInit, matterStep, matterVertex, rippleFragment, rippleVertex } from '../shaders/matter';
+import { emberFragment, emberVertex, matterFragment, matterInit, matterShape, matterStep, matterVertex, rippleFragment, rippleVertex } from '../shaders/matter';
 import { fullscreen } from '../shaders/post';
 import { Program, type GL, type Target } from './gl';
 
@@ -20,9 +21,17 @@ export class Matter {
   private readonly step: Program;
   private readonly points: Program;
   private readonly ripples: Program;
+  private readonly shape: Program;
+  private readonly ember: Program;
+  private readonly sign: WebGLTexture;
+  private note?: WebGLTexture;
   readonly programs: Program[];
   private readonly full: boolean;
   private stores: [Store, Store];
+  /** Offsets between where physics has a particle and where it is drawn. */
+  private offsets: [Store, Store];
+  /** Seconds the offsets still need after the last shape lets go. */
+  private settling = 0;
   private clock = 0;
 
   constructor(private readonly gl: GL, tier: Tier) {
@@ -34,8 +43,12 @@ export class Matter {
     this.step = new Program(gl, fullscreen, matterStep);
     this.points = new Program(gl, matterVertex, matterFragment);
     this.ripples = new Program(gl, rippleVertex, rippleFragment);
-    this.programs = [this.init, this.step, this.points, this.ripples];
+    this.shape = new Program(gl, fullscreen, matterShape);
+    this.ember = new Program(gl, emberVertex, emberFragment);
+    this.programs = [this.init, this.step, this.points, this.ripples, this.shape, this.ember];
     this.stores = [this.createStore(), this.createStore()];
+    this.offsets = [this.createStore(), this.createStore()];
+    this.sign = this.createList(monogramPoints());
   }
 
   private createStore(): Store {
@@ -56,6 +69,16 @@ export class Matter {
     return { fbo, pos, vel };
   }
 
+  private createList(points: Float32Array): WebGLTexture {
+    const { gl } = this, t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32F, LIST_SIDE, LIST_SIDE);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, LIST_SIDE, LIST_SIDE, gl.RG, gl.FLOAT, points);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    return t;
+  }
+
   private into(store: Store) {
     const { gl, side } = this;
     gl.disable(gl.BLEND);
@@ -67,11 +90,30 @@ export class Matter {
   /** Sets the opening state; needed once before the first step. The same seed always replays the same story. */
   reset() {
     this.clock = 0;
+    this.settling = 0;
     this.init.use().f('uSide', this.side);
     this.into(this.stores[0]);
+    this.clearOffsets();
   }
 
-  advance(seconds: number) {
+  /** Runs both simulation shaders once, so their first real use doesn't stutter. Follow with `reset`. */
+  rehearse() {
+    this.step.use().f('uSide', this.side);
+    this.into(this.stores[1]);
+    this.shape.use().f('uSide', this.side);
+    this.into(this.offsets[1]);
+  }
+
+  private clearOffsets() {
+    const { gl } = this;
+    this.offsets.forEach((o) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, o.fbo);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    });
+  }
+
+  advance(seconds: number, state: SceneState) {
     if (seconds <= 0) return;
     const dt = Math.min(seconds, MAX_DT);
     this.clock += dt;
@@ -79,6 +121,24 @@ export class Matter {
     this.step.use().tex('uPos', 0, now.pos).tex('uVel', 1, now.vel).f('uSide', this.side).f('uDt', dt).f('uTime', this.clock);
     this.into(next);
     this.stores = [next, now];
+
+    const { rings, survey, sign, rest, note } = state.forms;
+    if (rings + survey + sign + rest + note > 0) this.settling = 9;
+    else if (this.settling > 0 && (this.settling -= dt) <= 0) this.clearOffsets();
+    if (this.settling <= 0) return;
+    if (note > 0 && !this.note) {
+      const points = notePoints(config.note.text, config.note.radius);
+      if (points) this.note = this.createList(points);
+    }
+    const [from, to] = this.offsets, { position, right, up, forward } = signCamera, [x, , z] = state.camera.position;
+    this.shape.use()
+      .tex('uPos', 0, next.pos).tex('uVel', 1, next.vel).tex('uPrevPos', 2, now.pos).tex('uPrevVel', 3, now.vel)
+      .tex('uOff', 4, from.pos).tex('uOffVel', 5, from.vel).tex('uSign', 6, this.sign).tex('uNoteList', 7, this.note ?? this.sign)
+      .f('uSide', this.side).f('uDt', dt).f('uTime', this.clock).v4('uForms', rings, survey, sign, rest)
+      .f('uNote', this.note ? note : 0).f('uNoteTurn', Math.atan2(x, z))
+      .f('uSignCam', ...position).f('uSignRight', ...right).f('uSignUp', ...up).f('uSignForward', ...forward);
+    this.into(to);
+    this.offsets = [to, from];
   }
 
   draw(target: Target, state: SceneState) {
@@ -96,19 +156,30 @@ export class Matter {
       .f('uSide', this.side).f('uRes', target.width, target.height).f('uTime', this.clock)
       .f('uCam', ...camera.position).f('uRight', ...camera.right).f('uUp', ...camera.up).f('uForward', ...camera.forward)
       .f('uTan', camera.tanHalfFov * aspect, camera.tanHalfFov).f('uDistance', camera.distance).f('uShift', ...state.shift)
-      .boxes('uWords', state.words).i('uWordCount', state.words.length)
-      .f('uAperture', state.aperture).f('uTall', aspect < 1 ? 1 : 0)
+      .f('uAperture', state.aperture).f('uFocus', state.focus).f('uMass', state.mass).f('uDust', state.dust)
       .f('uIce', ...hexToLinear(palette.ice)).f('uBrass', ...hexToLinear(palette.brass));
 
     const shown = Math.min(this.count, matter.ripples);
-    view(this.ripples).f('uShare', shown / this.count).f('uRippleGain', matter.rippleGain);
-    gl.drawArrays(gl.POINTS, 0, shown);
+    if (state.dust > 0.01) {
+      view(this.ripples).f('uShare', shown / this.count).f('uRippleGain', matter.rippleGain);
+      gl.drawArrays(gl.POINTS, 0, shown);
+    }
 
-    view(this.points)
-      .f('uGain', matter.gain * (this.count / 100_000) ** -0.8 * packing)
+    const gain = matter.gain * (this.count / 100_000) ** -0.8 * packing, { rings, survey, sign, rest, note } = state.forms;
+    view(this.points).tex('uOff', 2, this.offsets[0].pos).v4('uForms', rings, survey, sign, rest).f('uNote', this.note ? note : 0)
+      // The particles sharing a survey point add up to one light of the same brightness on every tier.
+      .f('uPerPoint', SURVEY_COUNT / this.count / gain)
+      .f('uGain', gain)
       .f('uEmber', ...hexToLinear(palette.ember)).f('uTeal', ...hexToLinear(palette.teal)).f('uVeto', ...hexToLinear(palette.veto));
     this.points.f('uSparks', Math.min(1, (matter.sparks * Math.min(1, unit / 33)) / this.count));
     gl.drawArrays(gl.POINTS, 0, this.count);
+
+    const { ember } = state;
+    if (ember.light > 0 && ember.approach > 0) {
+      view(this.ember).f('uTarget', ...ember.target).f('uApproach', ember.approach).f('uSince', ember.since).f('uLight', ember.light)
+        .f('uEmber', ...hexToLinear(palette.ember)).f('uVeto', ...hexToLinear(palette.veto));
+      gl.drawArraysInstanced(gl.POINTS, 0, config.ember.fragments, 2);
+    }
     gl.disable(gl.BLEND);
   }
 
@@ -144,7 +215,9 @@ export class Matter {
 
   dispose() {
     const { gl } = this;
-    this.stores.forEach((s) => { gl.deleteFramebuffer(s.fbo); gl.deleteTexture(s.pos); gl.deleteTexture(s.vel); });
+    gl.deleteTexture(this.sign);
+    if (this.note) gl.deleteTexture(this.note);
+    [...this.stores, ...this.offsets].forEach((s) => { gl.deleteFramebuffer(s.fbo); gl.deleteTexture(s.pos); gl.deleteTexture(s.vel); });
     this.programs.forEach((p) => p.dispose());
   }
 }

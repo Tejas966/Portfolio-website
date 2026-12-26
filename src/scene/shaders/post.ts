@@ -1,3 +1,5 @@
+import { MAX_WORDS } from '../director';
+
 export const fullscreen = /* glsl */ `#version 300 es
 out vec2 vUv;
 void main() {
@@ -24,16 +26,16 @@ export const bloomDown = head + /* glsl */ `
 uniform sampler2D uSrc;
 uniform vec2 uTexel;
 uniform float uFirst;
-vec3 s(float x, float y) {
-  vec3 c = texture(uSrc, vUv + vec2(x, y) * uTexel).rgb;
+vec4 s(float x, float y) {
+  vec4 c = texture(uSrc, vUv + vec2(x, y) * uTexel);
   return uFirst > 0.5 ? c / (1.0 + max(c.r, max(c.g, c.b)) * 0.15) : c;
 }
 void main() {
-  vec3 c = s(0.,0.) * .125;
+  vec4 c = s(0.,0.) * .125;
   c += (s(-2.,-2.) + s(2.,-2.) + s(-2.,2.) + s(2.,2.)) * .03125;
   c += (s(0.,-2.) + s(-2.,0.) + s(2.,0.) + s(0.,2.)) * .0625;
   c += (s(-1.,-1.) + s(1.,-1.) + s(-1.,1.) + s(1.,1.)) * .125;
-  o = vec4(c, 1.0);
+  o = c;
 }`;
 
 export const bloomUp = head + /* glsl */ `
@@ -45,12 +47,31 @@ void main() {
   o = vec4(c / 16.0, 1.0);
 }`;
 
+/** Throws the ray-marched eye out of focus: an even disc of light, taken from smaller copies as it grows. */
+export const defocus = head + /* glsl */ `
+uniform sampler2D uSharp, uHalf, uQuarter;
+uniform vec2 uRes;
+uniform float uRadius;   // pixels
+void main() {
+  vec4 sum = vec4(0.0);
+  float level = clamp(log2(max(uRadius, 1.0) / 5.0), 0.0, 2.0);
+  for (int i = 0; i < 44; i++) {
+    float r = sqrt((float(i) + 0.5) / 44.0), a = float(i) * 2.3999632;
+    vec2 at = vUv + vec2(cos(a), sin(a)) * r * uRadius / uRes;
+    vec4 c = level < 1.0 ? mix(texture(uSharp, at), texture(uHalf, at), level) : mix(texture(uHalf, at), texture(uQuarter, at), level - 1.0);
+    sum += c * (0.8 + 0.4 * r);
+  }
+  o = sum / 47.0;
+}`;
+
 /** Lens, film and print: corner aberration, bloom, vignette, tone curve on the brightest channel, grain. */
 export const grade = head + /* glsl */ `
 uniform sampler2D uSrc, uBloom;
 uniform vec2 uRes, uCentre;
 uniform float uExposure, uBloomMix, uVignette, uAberration, uGrain, uTime;
 uniform vec3 uVoid, uShadow;
+uniform vec4 uWords[${MAX_WORDS}];
+uniform float uCap, uGlow;
 
 uint pcg(uint v) { uint s = v * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
 float rnd(uvec2 p, uint k) { return float(pcg(p.x + pcg(p.y + pcg(k)))) / 4294967295.0; }
@@ -72,10 +93,19 @@ void main() {
   c += texture(uBloom, vUv).rgb * uBloomMix;
   c *= uExposure * (1.0 - uVignette * smoothstep(0.15, 1.1, edge));
   c = film(c);
+  // Behind the page's words light can rise only to a fixed level, however bright the scene is there.
+  vec2 ndc = vUv * 2.0 - 1.0;
+  float near_ = 0.0;
+  for (int i = 0; i < ${MAX_WORDS}; i++) {   // fixed length: unused boxes lie far outside the frame
+    vec2 gap = max(max(uWords[i].xy - ndc, ndc - uWords[i].zw), 0.0) * vec2(uRes.x / uRes.y, 1.0);
+    near_ = max(near_, 1.0 - smoothstep(0.015, 0.20, length(gap)));
+  }
+  float peak = max(c.r, max(c.g, c.b));
+  c *= mix(1.0, uCap / (uCap + peak), near_);
   // The black point is the page's own void, cooled slightly towards the eye.
   float near = exp(-3.5 * length((vUv * 2.0 - 1.0 - uCentre) * vec2(uRes.x / uRes.y, 1.0)) );
   float pupil = texture(uSrc, vUv).a;
-  c = mix(mix(uVoid, uShadow, near * 0.45), uVoid * 0.35, pupil) + c * (1.0 - uVoid);
+  c = mix(mix(uVoid, uShadow, near * 0.45 * uGlow * (1.0 - near_)), uVoid * 0.35, pupil) + c * (1.0 - uVoid);
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
   uvec2 px = uvec2(gl_FragCoord.xy);
   uint t = uint(uTime * 24.0);

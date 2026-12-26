@@ -315,7 +315,7 @@ export const projects: Project[] = [
     name: 'The Room That Fights Back',
     kicker: 'Local LLM as a game master',
     year: '2026',
-    color: '#cfe1ff',
+    color: '#ff7a3d',
     oneLiner:
       'An escape room where Gemma 4 plays the Warden, with control of the lights, locks, hazards and its own voice. A deterministic rules engine can veto every decision it makes.',
     problem:
@@ -354,7 +354,7 @@ export const projects: Project[] = [
     name: 'FundamentalX',
     kicker: 'Fundamental analysis for NSE/BSE stocks',
     year: '2026',
-    color: '#f0a93b',
+    color: '#d6efff',
     oneLiner:
       'A research platform that turns financial statements into transparent metrics, with an AI summary that may only use numbers the engine has calculated.',
     problem:
@@ -390,7 +390,7 @@ export const projects: Project[] = [
     name: 'MPLADS Risk Intelligence',
     kicker: 'Smart India Hackathon 2026 · SIH26102',
     year: '2026',
-    color: '#e5484d',
+    color: '#e8b45a',
     oneLiner:
       'An explainable risk-scoring layer over public MPLADS expenditure data. It flags works for human review and never calls them fraud.',
     problem: 'Thousands of constituency works make unusual cost, vendor or payment patterns impossible to spot by hand.',

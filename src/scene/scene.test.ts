@@ -30,7 +30,7 @@ describe('director', () => {
 
   it('keeps the eye beside the headline on wide screens and above it on tall ones', () => {
     expect(direct(0, 0, wide).shift[0]).toBeGreaterThan(0.3);
-    expect(direct(0, 0, tall).shift).toEqual([0, config.hero.anchorTall[1]]);
+    expect(direct(0, 0, tall).shift).toEqual([...config.shots[0].shift[1]]);
   });
 
   it('passes on the text boxes it must keep dark, up to what the shader holds', () => {

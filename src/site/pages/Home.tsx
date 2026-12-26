@@ -1,19 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { alsoBuilt, decisions, person, projects, record, stages, toolkit, type Project } from '../../data/content';
 import { gsap, ScrollTrigger, scrollToTarget, useMotion } from '../motion';
-import WatcherEye from '../WatcherEye';
 import { FxBoard } from '../diagrams/Diagrams';
+import InvariantCanvas from '../../scene/InvariantCanvas';
 
 const numerals = ['I', 'II', 'III', 'IV'];
 
-function Hero({ reduced }: { reduced: boolean }) {
+/** An empty stretch of page. The scene plays its own moments here, so it never has to compete with the words. */
+function Gap({ sign }: { sign?: boolean }) {
+  return <div className={sign ? 'cc-gap cc-gap--sign' : 'cc-gap'} aria-hidden="true" />;
+}
+
+function Hero() {
   return (
     <section className="cc-hero" aria-labelledby="hero-title">
       <div className="cc-hero__stage">
-        {/* The eye is a character, not decoration: say who it is. */}
+        {/* The eye is a character, not decoration: say who it is. The scene behind the page draws it over .cc-eye. */}
         <div className="cc-watcher">
-          <WatcherEye reduced={reduced} />
+          <div className="cc-eye" />
           <Link className="cc-watcher__cap" to="/work/room-that-fights-back">The Warden · from The Room That Fights Back<span aria-hidden="true"> →</span></Link>
         </div>
         <p className="cc-eyebrow cc-hero__role">{person.role}</p>
@@ -110,7 +115,9 @@ function ChapterReel() {
           <p className="cc-hint" aria-hidden="true">Keep scrolling →</p>
         </div>
         {projects.map((p, i) => (
-          <article key={p.slug} className={p.monitor ? 'cc-panel cc-panel--media' : 'cc-panel'} style={{ ['--chap' as string]: p.color }} aria-labelledby={`panel-${p.slug}`}>
+          <Fragment key={p.slug}>
+          <Gap />
+          <article className={p.monitor ? 'cc-panel cc-panel--media' : 'cc-panel'} style={{ ['--chap' as string]: p.color }} aria-labelledby={`panel-${p.slug}`}>
             <span className="cc-panel__num" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
             <div className="cc-panel__text">
               <p className="cc-eyebrow">Chapter {numerals[i]} · {p.kicker}</p>
@@ -136,6 +143,7 @@ function ChapterReel() {
             </div>
             {p.monitor && <Monitor p={p} />}
           </article>
+          </Fragment>
         ))}
       </div>
     </section>
@@ -283,11 +291,13 @@ export default function Home() {
             buttons.forEach((b, i) => b.toggleAttribute('aria-current', i === a));
             now.textContent = a < 0 ? 'Selected work' : projects[a].name;
           }
-          // Veto strip: the Echo panel is already partly on screen when the reel pins, so the proposal
-          // travels through the stages between the start of the pin and the panel reaching the centre.
+          // Veto strip: the proposal travels through the stages as the Echo panel slides in, and is refused while
+          // the left of the screen is still empty. The scene's ember reads the same number (data-approach).
           if (strip) {
-            const t = Math.min(1, p / ((centres[0] || 0.1) * 0.9));
-            setStrip(strip, Math.round(t * (vetoAt + 1)));
+            const left = panels[0].offsetLeft - p * distance(), w = window.innerWidth;
+            const t = Math.min(1, Math.max(0, (w * 0.98 - left) / (w * 0.54)));
+            strip.dataset.approach = t.toFixed(4);
+            setStrip(strip, Math.min(vetoAt + 1, Math.floor(t * (vetoAt + 1) + 0.0001)));
           }
         };
 
@@ -333,7 +343,7 @@ export default function Home() {
           reel.classList.remove('is-pinned');
           buttons.forEach((b) => b.removeAttribute('aria-current'));
           now.textContent = 'Selected work';
-          if (strip) setStrip(strip, stages.length);
+          if (strip) { delete strip.dataset.approach; setStrip(strip, stages.length); }
         };
       });
       // Stacked reel (narrow screens): the strip replays as it scrolls through the viewport.
@@ -342,9 +352,12 @@ export default function Home() {
         setStrip(strip, 0);
         const st = ScrollTrigger.create({
           trigger: strip, start: 'top 85%', end: 'top 40%',
-          onUpdate: (self) => setStrip(strip, Math.round(self.progress * (vetoAt + 1))),
+          onUpdate: (self) => {
+            strip.dataset.approach = self.progress.toFixed(4);
+            setStrip(strip, Math.floor(self.progress * (vetoAt + 1) + 0.0001));
+          },
         });
-        return () => { st.kill(); setStrip(strip, stages.length); };
+        return () => { st.kill(); delete strip.dataset.approach; setStrip(strip, stages.length); };
       });
     }, root);
     ScrollTrigger.refresh();
@@ -353,9 +366,11 @@ export default function Home() {
 
   return (
     <div ref={root}>
-      <Hero reduced={reduced} />
+      <InvariantCanvas reduced={reduced} />
+      <Hero />
       <ChapterReel />
       <SideRooms />
+      <Gap sign />
       <About />
       <Toolkit />
       <Record />
