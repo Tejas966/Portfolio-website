@@ -74,9 +74,8 @@ export const person = {
     'I build AI systems that are allowed to act, and then engineer what they’re allowed to do: the rules engines, evals, grounding checks and fallbacks that make a model safe to put in charge of something.',
   about: [
     'I’m a third-year Computer Engineering student in India. Most of what I build sits where language models meet systems that have to keep working when the model is wrong.',
-    'My projects share one habit: nothing gets the last word without a reason you can check. In The Room That Fights Back, a rules engine blocks any AI move that would trap the player. In FundamentalX, the AI can only use numbers my own engine has calculated. In my Smart India Hackathon project, every risk score shows how it was reached.',
-    'I work with AI coding agents, Claude Code and Google Antigravity, and they write a lot of the code. The design, the architecture, the rules and evals, and the final review are my job.',
-    'I also did a six-month online FinTech programme with BITSoM × Masai School, covering valuation, credit risk and payment reconciliation. Finance and backend AI together interest me most: agents that know when to hand a decision to a person.',
+    'I’m still figuring out which parts of engineering I want to spend the next decade exploring. Right now, that means following questions across AI, finance, backend systems and the mathematics behind them.',
+    'I prefer understanding why something works over simply knowing how to use it. Most of my projects start with curiosity, a problem I can’t stop thinking about, and an unreasonable urge to build something around it.',
   ],
   interests: ['LLM guardrails & evals', 'Backend APIs', 'Quantitative finance', 'Agentic systems'],
 };
