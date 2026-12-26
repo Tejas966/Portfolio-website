@@ -72,7 +72,7 @@ node scripts/scene-posters.mjs                         # the stills in public/im
 
 1. `vite build` builds the client bundle.
 2. `vite build --ssr src/entry-server.tsx` builds a render function.
-3. `scripts/                  prerender, scene stills and posters` renders every route to HTML, with a per-page `<title>`, description and Open Graph tags. It writes:
+3. `scripts/prerender.mjs` renders every route to HTML, with a per-page `<title>`, description and Open Graph tags. It writes:
    - `dist/index.html`
    - `dist/work/<slug>/index.html` **and** `dist/work/<slug>.html`, so `/work/x`, `/work/x/` and `/work/x.html` all work without rewrites
    - `dist/404.html`
@@ -84,7 +84,7 @@ node scripts/scene-posters.mjs                         # the stills in public/im
 `dist/` is plain static files, and works on Vercel, Netlify, Cloudflare Pages or GitHub Pages (root domain).
 
 - Build command: `npm run build`. Output directory: `dist`.
-- **The live domain** is `PRODUCTION_URL` in `scripts/                  prerender, scene stills and posters` (currently `https://tejas-joshi-portfolio.vercel.app`). It's used for canonical URLs, `og:url`, `og:image` (`/og.png`) and `sitemap.xml`. Change it there if the domain changes, or override a single build with `SITE_URL=https://example.com npm run build`.
+- **The live domain** is `PRODUCTION_URL` in `scripts/prerender.mjs` (currently `https://tejas-joshi-portfolio.vercel.app`). It's used for canonical URLs, `og:url`, `og:image` (`/og.png`) and `sitemap.xml`. Change it there if the domain changes, or override a single build with `SITE_URL=https://example.com npm run build`.
 - Hosts serve `404.html` for unknown paths automatically. `npm run preview` doesn't, and just returns a plain 404.
 - GitHub Pages under a sub-path (`user.github.io/repo/`) would need Vite's `base` option; a user site or custom domain works as is.
 
