@@ -1,0 +1,9 @@
+/* Dev-only overrides that let the scene show through the real home page. They move into site.css in Phase 3. */
+.inv { background: #0b0b0d; min-height: 100vh; }
+.inv .cc { position: relative; background: transparent; }
+.inv .cc-eye { visibility: hidden; }
+@media (max-width: 600px) { .inv .cc-eye { height: 38vw; } }
+@media (min-width: 1100px) {
+  .inv .cc-hero__stage .cc-watcher { width: 44vw; right: -3vw; }
+  .inv .cc-hero__stage .cc-eye { height: 25vw; }
+}

@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { config } from './config';
+import { direct } from './director';
+import { captureThreshold, CRITICAL_IMPACT, isCaptured } from './physics';
+
+describe('light bending', () => {
+  it('captures rays below 3√3/2 and lets the rest escape, within 2%', () => {
+    expect(CRITICAL_IMPACT).toBeCloseTo(2.598, 3);
+    expect(Math.abs(captureThreshold() / CRITICAL_IMPACT - 1)).toBeLessThan(0.02);
+  });
+
+  it('still separates the two within the step budget the shader has', () => {
+    expect(isCaptured(CRITICAL_IMPACT * 0.98, config.ray.stepScale, config.ray.maxSteps)).toBe(true);
+    expect(isCaptured(CRITICAL_IMPACT * 1.02, config.ray.stepScale, config.ray.maxSteps)).toBe(false);
+  });
+});
+
+describe('director', () => {
+  const wide = { width: 1920, height: 1080 }, tall = { width: 390, height: 844 };
+
+  it('is pure', () => expect(direct(0.3, 2, wide)).toEqual(direct(0.3, 2, wide)));
+
+  it('returns an orthonormal camera aimed at the hole', () => {
+    const { position, right, up, forward, distance } = direct(0, 0, wide).camera;
+    const dot = (a: number[], b: number[]) => a.reduce((s, v, i) => s + v * b[i], 0);
+    [right, up, forward].forEach((v) => expect(dot(v, v)).toBeCloseTo(1, 9));
+    [dot(right, up), dot(right, forward), dot(up, forward)].forEach((v) => expect(v).toBeCloseTo(0, 9));
+    expect(dot(position, forward)).toBeCloseTo(-distance, 9);
+  });
+
+  it('keeps the eye beside the headline on wide screens and above it on tall ones', () => {
+    expect(direct(0, 0, wide).shift[0]).toBeGreaterThan(0.3);
+    expect(direct(0, 0, tall).shift).toEqual([0, config.hero.anchorTall[1]]);
+  });
+
+  it('follows the page when it says where the eye belongs', () => {
+    expect(direct(0, 0, { ...wide, anchor: [0.6, -0.1] }).shift).toEqual([0.6, -0.1]);
+  });
+});
