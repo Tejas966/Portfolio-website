@@ -14,7 +14,10 @@ out vec4 o;
 export const accumulate = head + /* glsl */ `
 uniform sampler2D uPrev, uNow;
 uniform float uBlend;
-void main() { o = mix(texture(uPrev, vUv), texture(uNow, vUv), uBlend); }`;
+// One invalid pixel would stay in a running average for ever and bloom across the frame, so none gets in.
+// Written as a range test: compilers may assume NaN never happens and drop isnan().
+vec4 sane(vec4 c) { return all(greaterThanEqual(c, vec4(0.0))) && all(lessThanEqual(c, vec4(64.0))) ? c : vec4(0.0); }
+void main() { o = mix(sane(texture(uPrev, vUv)), sane(texture(uNow, vUv)), uBlend); }`;
 
 /** 13-tap downsample; the first level tames isolated bright pixels so they can't sparkle. */
 export const bloomDown = head + /* glsl */ `

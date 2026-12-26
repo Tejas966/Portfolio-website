@@ -2,11 +2,18 @@ import { config } from '../config';
 
 export type Vec3 = [number, number, number];
 
+export type Box = readonly [number, number, number, number];
+
+/** As many text boxes as the shaders accept. */
+export const MAX_WORDS = 12;
+
 export interface Viewport {
   width: number;
   height: number;
   /** Where the page wants the eye, in NDC (-1…1, y up). Comes from the real layout, so it follows text changes. */
   anchor?: readonly [number, number];
+  /** Boxes of text the scene must leave dark: left, bottom, right, top in NDC. */
+  words?: readonly Box[];
 }
 
 export interface SceneState {
@@ -17,6 +24,7 @@ export interface SceneState {
   open: number;
   aperture: number;
   exposure: number;
+  words: readonly Box[];
 }
 
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -45,5 +53,6 @@ export function direct(_progress: number, _time: number, viewport: Viewport): Sc
     open: 1,
     aperture: lens.aperture,
     exposure: grade.exposure,
+    words: (viewport.words ?? []).slice(0, MAX_WORDS),
   };
 }

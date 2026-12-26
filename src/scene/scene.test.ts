@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { config } from './config';
-import { direct } from './director';
+import { direct, MAX_WORDS } from './director';
 import { captureThreshold, CRITICAL_IMPACT, isCaptured } from './physics';
 
 describe('light bending', () => {
@@ -31,6 +31,12 @@ describe('director', () => {
   it('keeps the eye beside the headline on wide screens and above it on tall ones', () => {
     expect(direct(0, 0, wide).shift[0]).toBeGreaterThan(0.3);
     expect(direct(0, 0, tall).shift).toEqual([0, config.hero.anchorTall[1]]);
+  });
+
+  it('passes on the text boxes it must keep dark, up to what the shader holds', () => {
+    const box = [-1, 0, 0, 1] as const;
+    expect(direct(0, 0, { ...wide, words: [box] }).words).toEqual([box]);
+    expect(direct(0, 0, { ...wide, words: Array(20).fill(box) }).words).toHaveLength(MAX_WORDS);
   });
 
   it('follows the page when it says where the eye belongs', () => {
