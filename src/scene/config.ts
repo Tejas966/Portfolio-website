@@ -82,6 +82,8 @@ export const config = {
   note: { text: 'Σ debits − Σ credits = 0', radius: 7.6, light: 0.42, holdSeconds: 3, showSeconds: 5 },
   /** Spring rate of matter flying into a shape (1/s). Each particle varies around it, so they arrive as a flock. */
   shapeRate: 2.5,
+  /** How much light matter loses half-way between two shapes. The shapes are the picture, not the traffic. */
+  flightDim: 0.72,
 
   /** The one large ember refused in Chapter I: where it strikes, in NDC of the veto shot. */
   ember: { wide: [-0.46, 0.04], tall: [0.02, -0.34], fragments: 220 },
@@ -145,6 +147,8 @@ export const config = {
 
   /** Brightest linear light allowed behind a word. Keeps the site's dimmest text above 4.5:1 whatever passes. */
   wordCap: 0.022,
+  /** How far around the words that hold fades out, as a share of half the screen's height. */
+  wordFade: 0.34,
 
   grade: { exposure: 1, bloom: 0.055, vignette: 0.42, aberration: 0.0016, grain: 0.02 },
 } as const;

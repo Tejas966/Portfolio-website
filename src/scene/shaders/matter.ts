@@ -291,7 +291,7 @@ vec2 bend(vec2 q, float behind) {
 export const matterVertex = view + /* glsl */ `
 uniform sampler2D uOff;
 uniform vec4 uForms;
-uniform float uNote, uPerPoint, uJoined;
+uniform float uNote, uPerPoint, uJoined, uFlight;
 uniform int uKnown;
 uniform vec3 uEmber, uBrass, uIce, uTeal, uVeto;
 uniform float uSparks;
@@ -378,6 +378,9 @@ void main() {
   // Hidden by the hole's shadow.
   if (uMass > 0.3 && behind > 0.0 && length(q) < 2.6) lit = vec3(0.0);
   lit *= smoothstep(1.0, 4.0, depth);
+  lit *= 1.0 - ${n(config.flightDim)} * uFlight;
+  // On its way to a shape, matter keeps clear of the pupil too.
+  lit *= mix(1.0, smoothstep(2.4, 3.3, length(q)), uFlight * min(uMass, 1.0));
   if (gl_VertexID >= uKnown) lit *= uJoined;   // joining or leaving as quality changes
 
   vec2 screen = q / (uTan * depth) + uShift;

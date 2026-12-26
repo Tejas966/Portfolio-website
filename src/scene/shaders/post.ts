@@ -1,3 +1,4 @@
+import { config } from '../config';
 import { MAX_WORDS } from '../director';
 
 export const fullscreen = /* glsl */ `#version 300 es
@@ -98,7 +99,7 @@ void main() {
   float near_ = 0.0;
   for (int i = 0; i < ${MAX_WORDS}; i++) {   // fixed length: unused boxes lie far outside the frame
     vec2 gap = max(max(uWords[i].xy - ndc, ndc - uWords[i].zw), 0.0) * vec2(uRes.x / uRes.y, 1.0);
-    near_ = max(near_, 1.0 - smoothstep(0.015, 0.20, length(gap)));
+    near_ = max(near_, 1.0 - smoothstep(0.015, ${config.wordFade}, length(gap)));
   }
   float peak = max(c.r, max(c.g, c.b));
   c *= mix(1.0, uCap / (uCap + peak), near_);

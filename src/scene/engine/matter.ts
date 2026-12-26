@@ -215,7 +215,7 @@ export class Matter {
     view(this.points).tex('uOff', 2, this.offsets[0].pos).v4('uForms', rings, survey, sign, rest).f('uNote', this.note ? note : 0)
       // The particles sharing a survey point add up to one light of the same brightness on every tier.
       .f('uPerPoint', SURVEY_COUNT / count / gain)
-      .f('uGain', gain).i('uKnown', this.known).f('uJoined', joined)
+      .f('uGain', gain).i('uKnown', this.known).f('uJoined', joined).f('uFlight', state.flight)
       .f('uEmber', ...hexToLinear(palette.ember)).f('uTeal', ...hexToLinear(palette.teal)).f('uVeto', ...hexToLinear(palette.veto));
     this.points.f('uSparks', Math.min(1, (matter.sparks * Math.min(1, unit / 33)) / count));
     gl.drawArrays(gl.POINTS, 0, this.count);

@@ -42,6 +42,8 @@ export interface SceneState {
   focus: number;
   exposure: number;
   forms: Forms;
+  /** 0 while matter holds a shape or none, 1 half-way through a change of shape. */
+  flight: number;
   words: readonly Box[];
   ember: { approach: number; since: number; light: number; target: Vec3 };
 }
@@ -69,6 +71,7 @@ export const signCamera = orbit(config.sign.elevation, config.sign.azimuth, conf
 
 type Shot = (typeof config.shots)[number];
 type Amounts = Partial<Forms>;
+const FORMS = ['rings', 'survey', 'sign', 'rest'] as const;
 const stopOf = (s: Shot) => STOP[s.stop];
 const amount = (s: Shot, key: keyof Forms) => (s as Amounts)[key] ?? 0;
 
@@ -124,6 +127,7 @@ export function direct(progress: number, time: number, viewport: Viewport): Scen
     focus: between('focus') + 3 * slip,
     exposure: between('exposure') * mix(0.5, 1, opened),
     forms: { rings: form('rings'), survey: form('survey'), sign: form('sign'), rest: form('rest'), note },
+    flight: slip * clamp(FORMS.reduce((sum, key) => sum + Math.abs(amount(a, key) - amount(b, key)), 0)),
     words: (viewport.words ?? []).slice(0, MAX_WORDS),
     ember: {
       approach: viewport.ember?.approach ?? 0,

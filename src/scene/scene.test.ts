@@ -44,6 +44,11 @@ describe('director', () => {
     expect(direct(1, 0, tall).shift[1]).toBeCloseTo(config.shots.at(-1)!.shift[1][1], 9);
   });
 
+  it('dims matter only between shapes, never while one is held', () => {
+    for (const film of [0, 1, 2, 2.5, 3, 5, 7]) expect(direct(film / 7, 9, wide).flight).toBeCloseTo(0, 6);
+    for (const film of [2.75, 4.5]) expect(direct(film / 7, 9, wide).flight).toBeCloseTo(1, 6);
+  });
+
   it('follows the page when it says where the eye belongs', () => {
     expect(direct(0, 0, { ...wide, anchor: [0.6, -0.1] }).shift).toEqual([0.6, -0.1]);
   });
