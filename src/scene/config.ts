@@ -109,6 +109,37 @@ export const config = {
     { stop: 'rest', el: 0.5, az: 2.8, d: 56, span: [0.62, 0.9], shift: [[0.44, 0.02], [0, -0.62]], open: 0.5, lids: 1, iris: 0.16, cold: 0.1, dust: 0, eye: 1, mass: 1, aperture: 0.1, focus: -2, exposure: 0.95, rest: 1 },
   ],
 
+  /** How the scene fits itself to a device (quality.ts). Times are milliseconds unless they say otherwise. */
+  quality: {
+    /** Lowest first. Going down gives up resolution, then ray steps, then particles. */
+    ladder: [
+      { tier: 'low', scale: 0.5, step: 1.6, climb: 9 },
+      { tier: 'low', scale: 0.7, step: 1.6, climb: 9 },
+      { tier: 'low', scale: 0.7, step: 1, climb: 8 },
+      { tier: 'low', scale: 1, step: 1, climb: 7 },
+      { tier: 'high', scale: 0.75, step: 1.6, climb: 9 },
+      { tier: 'high', scale: 0.75, step: 1, climb: 8 },
+      { tier: 'high', scale: 1, step: 1, climb: 4 },
+      { tier: 'ultra', scale: 1, step: 1, climb: 0 },
+    ],
+    /** Highest pixel ratio drawn at full scale. */
+    maxRatio: 1.5,
+    /** Frame times are averaged over this long. */
+    window: 700,
+    /** A pause longer than this is a sleeping tab, not a slow frame. */
+    gap: 1000,
+    /** Longest acceptable average frame: 60 fps with a little slack, and what the low tier may take. */
+    fullFrame: 20, lowFrame: 28,
+    /** Without a GPU timer, frames must be this quick before asking for more. */
+    smooth: 17.8,
+    /** Slower than this on the lowest rung, for `patience` seconds, and the scene becomes a still. */
+    lastResort: 35, patience: 3,
+    /** Seconds of headroom before climbing, and before trying a rung again that proved too heavy. */
+    sure: 0.6, unsure: 2.5, retry: 45,
+    /** Seconds in which particles join or leave when their number changes. */
+    fade: 2.4,
+  },
+
   /** Weight of a new ray-marched frame while things move: lower is smoother, higher is more responsive. */
   temporalBlend: 0.12,
 

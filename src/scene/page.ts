@@ -19,6 +19,8 @@ export class Page {
   private readonly pointer = { x: 0, y: 0, tx: 0, ty: 0 };
   private film: number | null = null;
   private dark: Box[] = [];
+  /** The canvas in CSS pixels. On phones it is a little taller than the window while the address bar shows. */
+  private size = { width: window.innerWidth, height: window.innerHeight };
   private refusedFor = -1;
   private hold = { active: false, x: 0, y: 0, seconds: 0, note: 0, left: 0 };
   /** Set by the scene each frame: the pupil on screen, for the hold. */
@@ -37,9 +39,10 @@ export class Page {
     this.words = [...document.querySelectorAll(WORDS)];
   }
 
+  private ndc(e: PointerEvent): [number, number] { return [(e.clientX / this.size.width) * 2 - 1, 1 - (e.clientY / this.size.height) * 2]; }
+
   private readonly onMove = (e: PointerEvent) => {
-    this.pointer.tx = (e.clientX / window.innerWidth) * 2 - 1;
-    this.pointer.ty = 1 - (e.clientY / window.innerHeight) * 2;
+    [this.pointer.tx, this.pointer.ty] = this.ndc(e);
     if (this.hold.active && Math.hypot(e.clientX - this.hold.x, e.clientY - this.hold.y) > 14) this.hold.active = false;
   };
   /**
@@ -48,30 +51,29 @@ export class Page {
    */
   private readonly onDown = (e: PointerEvent) => {
     if (e.button !== 0 || (e.target as Element | null)?.closest?.('a, button, input')) return;
-    const x = (e.clientX / window.innerWidth) * 2 - 1, y = 1 - (e.clientY / window.innerHeight) * 2;
+    const [x, y] = this.ndc(e);
     if (this.dark.some(([l, b, r, t]) => x >= l && x <= r && y >= b && y <= t)) return;
     if (Math.hypot(e.clientX - this.pupil.x, e.clientY - this.pupil.y) > Math.max(this.pupil.radius, 28)) return;
     this.hold = { ...this.hold, active: true, x: e.clientX, y: e.clientY };
   };
   private readonly onUp = () => { this.hold.active = false; };
 
-  /** `top` is where the canvas starts in the window: 0 while it is fixed, further up once a still scrolls away with the page. */
-  private boxes(width: number, height: number, top: number): Box[] {
+  private boxes(width: number, height: number): Box[] {
     const out: Box[] = [];
     for (const element of this.words) {
-      const block = element.getBoundingClientRect(), from = element.closest('.cc-top') ? 0 : top; // the header never scrolls
-      if (!block.width || block.bottom - from < -20 || block.top - from > height + 20 || block.right < -20 || block.left > width + 20) continue;
+      const block = element.getBoundingClientRect();
+      if (!block.width || block.bottom < -20 || block.top > height + 20 || block.right < -20 || block.left > width + 20) continue;
       // The box of the words themselves; a block's own box can run the full width of its container.
       this.range.selectNodeContents(element);
       const r = this.range.getBoundingClientRect();
-      out.push([(r.left / width) * 2 - 1, 1 - ((r.bottom - from) / height) * 2, (r.right / width) * 2 - 1, 1 - ((r.top - from) / height) * 2]);
+      out.push([(r.left / width) * 2 - 1, 1 - (r.bottom / height) * 2, (r.right / width) * 2 - 1, 1 - (r.top / height) * 2]);
       if (out.length === MAX_WORDS) break;
     }
     return out;
   }
 
   /** `film` overrides the scroll position (development captures). */
-  read(width: number, height: number, top: number, dt: number, film?: number): { progress: number; viewport: Viewport } {
+  read(width: number, height: number, dt: number, film?: number): { progress: number; viewport: Viewport } {
     const wanted = film ?? filmAt(this.marks, window.scrollY);
     // A heavy camera: it follows the page a beat behind. Jumps (links, reloads) land directly.
     this.film = this.film === null || film !== undefined || dt === 0 || Math.abs(wanted - this.film) > 2.2 ? wanted : approach(this.film, wanted, 5.5, dt);
@@ -90,13 +92,18 @@ export class Page {
     h.note = Math.min(1, approach(h.note, h.left > 0 ? 1.06 : 0, 2.2, dt));
     if (h.note < 0.003) h.note = 0;
 
-    this.dark = this.boxes(width, height, top);
+    this.size = { width, height };
+    this.dark = this.boxes(width, height);
     const eye = this.root.querySelector('.cc-eye')?.getBoundingClientRect();
+    // On narrow screens the space under the contact links is kept free for the ring.
+    const contact = width < 900 && width < height ? this.root.querySelector('.cc-contact') : null;
+    const ring = contact && contact.getBoundingClientRect().bottom - parseFloat(getComputedStyle(contact).paddingBottom) / 2;
     return {
       progress: this.film / FILM_END,
       viewport: {
         width, height,
-        anchor: eye?.width ? [((eye.left + eye.width / 2) / width) * 2 - 1, 1 - ((eye.top - top + eye.height / 2) / height) * 2] : undefined,
+        anchor: eye?.width ? [((eye.left + eye.width / 2) / width) * 2 - 1, 1 - ((eye.top + eye.height / 2) / height) * 2] : undefined,
+        rest: ring === null ? undefined : [0, 1 - (ring / height) * 2],
         words: this.dark,
         pointer: [this.pointer.x, this.pointer.y],
         ember: { approach: travelled, since: this.refusedFor },

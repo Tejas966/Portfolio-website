@@ -12,6 +12,8 @@ export interface Viewport {
   height: number;
   /** Where the page wants the hero's eye, in NDC (-1…1, y up). Comes from the real layout, so it follows text changes. */
   anchor?: readonly [number, number];
+  /** Where the last ring belongs, when the page keeps a place for it. */
+  rest?: readonly [number, number];
   /** Boxes of text the scene must leave dark: left, bottom, right, top in NDC. */
   words?: readonly Box[];
   /** Pointer position in NDC, already smoothed. */
@@ -106,7 +108,7 @@ export function direct(progress: number, time: number, viewport: Viewport): Scen
   const still = 1 - form('sign');
   const elevation = between('el') + (0.007 * Math.sin(time * 0.17 + 1) + 0.03 * py * hero) * still;
   const azimuth = between('az') + (0.011 * Math.sin(time * 0.21) - 0.045 * px * hero) * still;
-  const place = (s: Shot): readonly [number, number] => (s.stop === 'hero' && viewport.anchor) || s.shift[k];
+  const place = (s: Shot): readonly [number, number] => (s.stop === 'hero' && viewport.anchor) || (s.stop === 'rest' && viewport.rest) || s.shift[k];
   const [from, to] = [place(a), place(b)];
   // Between two shots the lens opens and focus slips, then finds the next subject.
   const slip = Math.sin(Math.PI * raw) ** 2;

@@ -2,22 +2,26 @@ import { config, hexToLinear } from '../config';
 import { signCamera, type SceneState } from '../director';
 import { LIST_SIDE, monogramPoints, notePoints, SURVEY_COUNT } from '../formations';
 import { amount } from '../ledger';
-import { emberFragment, emberVertex, matterFragment, matterInit, matterShape, matterStep, matterVertex, rippleFragment, rippleVertex } from '../shaders/matter';
+import { emberFragment, emberVertex, matterCarry, matterFragment, matterInit, matterShape, matterStep, matterVertex, RIPPLE_STRIDE, rippleFragment, rippleVertex } from '../shaders/matter';
 import { fullscreen } from '../shaders/post';
+import type { Tier } from '../quality';
 import { Program, type GL, type Target } from './gl';
 
 interface Store { fbo: WebGLFramebuffer; pos: WebGLTexture; vel: WebGLTexture }
-
-export type Tier = keyof typeof config.matter.tiers;
 
 /** Largest step the integrator takes; a long pause becomes slow motion instead of a jump. */
 const MAX_DT = 1 / 30;
 
 /** The particle system: two state textures, stepped by a fragment shader and drawn as points. */
 export class Matter {
-  readonly count: number;
-  private readonly side: number;
+  count: number;
+  private side: number;
+  /** While the number of particles changes: how many stay throughout, how far the others are in, and what comes next. */
+  private known: number;
+  private joined = 1;
+  private leavingFor: number | null = null;
   private readonly init: Program;
+  private readonly carry: Program;
   private readonly step: Program;
   private readonly points: Program;
   private readonly ripples: Program;
@@ -36,16 +40,17 @@ export class Matter {
 
   constructor(private readonly gl: GL, tier: Tier) {
     this.side = config.matter.tiers[tier];
-    this.count = this.side * this.side;
+    this.count = this.known = this.side * this.side;
     // Without full float targets, half floats still hold every state code exactly.
     this.full = !!gl.getExtension('EXT_color_buffer_float');
     this.init = new Program(gl, fullscreen, matterInit);
+    this.carry = new Program(gl, fullscreen, matterCarry);
     this.step = new Program(gl, fullscreen, matterStep);
     this.points = new Program(gl, matterVertex, matterFragment);
     this.ripples = new Program(gl, rippleVertex, rippleFragment);
     this.shape = new Program(gl, fullscreen, matterShape);
     this.ember = new Program(gl, emberVertex, emberFragment);
-    this.programs = [this.init, this.step, this.points, this.ripples, this.shape, this.ember];
+    this.programs = [this.init, this.carry, this.step, this.points, this.ripples, this.shape, this.ember];
     this.stores = [this.createStore(), this.createStore()];
     this.offsets = [this.createStore(), this.createStore()];
     this.sign = this.createList(monogramPoints());
@@ -91,10 +96,46 @@ export class Matter {
   reset() {
     this.clock = 0;
     this.settling = 0;
-    this.init.use().f('uSide', this.side);
+    this.init.use().f('uSide', this.side).i('uKept', 0).i('uOldSide', 1);
     this.into(this.stores[0]);
     this.clearOffsets();
   }
+
+  /**
+   * Changes how many particles there are without anyone noticing: the ones both sizes share carry on exactly
+   * where they are, and the rest fade in, or fade out before they go. Total light stays the same throughout.
+   */
+  setTier(tier: Tier) {
+    const side = config.matter.tiers[tier];
+    if (side === (this.leavingFor ?? this.side)) return;
+    if (this.leavingFor) this.resize(this.leavingFor);
+    if (side > this.side) { this.resize(side); return; }
+    if (side === this.side) return;
+    this.known = side * side;
+    this.leavingFor = side;
+  }
+
+  private resize(side: number) {
+    const { gl } = this, old = { side: this.side, stores: this.stores, offsets: this.offsets }, kept = Math.min(side, old.side) ** 2;
+    this.side = side;
+    this.count = side * side;
+    this.stores = [this.createStore(), this.createStore()];
+    this.offsets = [this.createStore(), this.createStore()];
+    this.clearOffsets();
+    const copy = (p: Program, from: Store, to: Store) => {
+      p.use().tex('uPos', 0, from.pos).tex('uVel', 1, from.vel).f('uSide', side).i('uKept', kept).i('uOldSide', old.side);
+      this.into(to);
+    };
+    copy(this.init, old.stores[0], this.stores[0]);
+    copy(this.carry, old.offsets[0], this.offsets[0]);
+    [...old.stores, ...old.offsets].forEach((s) => this.free(s));
+    gl.flush();
+    this.leavingFor = null;
+    this.known = kept;
+    this.joined = side > old.side ? 0 : 1;
+  }
+
+  private free(s: Store) { this.gl.deleteFramebuffer(s.fbo); this.gl.deleteTexture(s.pos); this.gl.deleteTexture(s.vel); }
 
   /** Runs both simulation shaders once, so their first real use doesn't stutter. Follow with `reset`. */
   rehearse() {
@@ -117,6 +158,9 @@ export class Matter {
     if (seconds <= 0) return;
     const dt = Math.min(seconds, MAX_DT);
     this.clock += dt;
+    if (this.leavingFor !== null) {
+      if ((this.joined -= dt / config.quality.fade) <= 0) this.resize(this.leavingFor);
+    } else this.joined = Math.min(1, this.joined + dt / config.quality.fade);
     const [now, next] = this.stores;
     this.step.use().tex('uPos', 0, now.pos).tex('uVel', 1, now.vel).f('uSide', this.side).f('uDt', dt).f('uTime', this.clock);
     this.into(next);
@@ -159,19 +203,21 @@ export class Matter {
       .f('uAperture', state.aperture).f('uFocus', state.focus).f('uMass', state.mass).f('uDust', state.dust)
       .f('uIce', ...hexToLinear(palette.ice)).f('uBrass', ...hexToLinear(palette.brass));
 
-    const shown = Math.min(this.count, matter.ripples);
+    const shown = Math.min(Math.floor(this.count / RIPPLE_STRIDE), matter.ripples);
+    // The number of particles, as far as light is concerned.
+    const joined = this.joined * this.joined * (3 - 2 * this.joined), count = this.known + (this.count - this.known) * joined;
     if (state.dust > 0.01) {
-      view(this.ripples).f('uShare', shown / this.count).f('uRippleGain', matter.rippleGain);
+      view(this.ripples).f('uRippleGain', matter.rippleGain);
       gl.drawArrays(gl.POINTS, 0, shown);
     }
 
-    const gain = matter.gain * (this.count / 100_000) ** -0.8 * packing, { rings, survey, sign, rest, note } = state.forms;
+    const gain = matter.gain * (count / 100_000) ** -0.8 * packing, { rings, survey, sign, rest, note } = state.forms;
     view(this.points).tex('uOff', 2, this.offsets[0].pos).v4('uForms', rings, survey, sign, rest).f('uNote', this.note ? note : 0)
       // The particles sharing a survey point add up to one light of the same brightness on every tier.
-      .f('uPerPoint', SURVEY_COUNT / this.count / gain)
-      .f('uGain', gain)
+      .f('uPerPoint', SURVEY_COUNT / count / gain)
+      .f('uGain', gain).i('uKnown', this.known).f('uJoined', joined)
       .f('uEmber', ...hexToLinear(palette.ember)).f('uTeal', ...hexToLinear(palette.teal)).f('uVeto', ...hexToLinear(palette.veto));
-    this.points.f('uSparks', Math.min(1, (matter.sparks * Math.min(1, unit / 33)) / this.count));
+    this.points.f('uSparks', Math.min(1, (matter.sparks * Math.min(1, unit / 33)) / count));
     gl.drawArrays(gl.POINTS, 0, this.count);
 
     const { ember } = state;
@@ -217,7 +263,7 @@ export class Matter {
     const { gl } = this;
     gl.deleteTexture(this.sign);
     if (this.note) gl.deleteTexture(this.note);
-    [...this.stores, ...this.offsets].forEach((s) => { gl.deleteFramebuffer(s.fbo); gl.deleteTexture(s.pos); gl.deleteTexture(s.vel); });
+    [...this.stores, ...this.offsets].forEach((s) => this.free(s));
     this.programs.forEach((p) => p.dispose());
   }
 }

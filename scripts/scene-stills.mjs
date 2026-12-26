@@ -18,14 +18,16 @@ await Promise.all(sizes.map(async ([width, height, tier]) => {
   await page.waitForTimeout(1000); // the headline's entrance
   const marks = await page.evaluate(async () => {
     const { STOP, measureMarks } = await import('/src/scene/director/film.ts');
-    const found = measureMarks(document.querySelector('.cc-scene').parentElement);
-    const y = Object.fromEntries(Object.entries(STOP).map(([name, film]) => [name, found.find((m) => m.film === film)?.y ?? 0]));
+    const found = measureMarks(document.querySelector('.cc-hero').parentElement);
+    const y = Object.fromEntries(Object.entries(STOP).map(([name, film]) => [name, found.find((m) => m.film === film)?.y]));
     const reel = document.querySelector('.cc-reel'), top = (e) => e.getBoundingClientRect().top + scrollY;
     y.refused = reel.classList.contains('is-pinned')
       ? top(reel.parentElement) + document.querySelector('.cc-panel').offsetLeft - innerWidth * 0.435
       : top(document.querySelector('[data-veto-strip]')) - innerHeight * 0.39;
     return y;
   });
+  const missing = sections.filter(([, stop]) => !Number.isFinite(marks[stop]));
+  if (missing.length) throw new Error(`No place on the page for: ${missing.join()}`);
   await page.evaluate((t) => window.__scene.step({ tier: t }), tier);
   for (const [name, stop] of sections) {
     await page.evaluate((y) => window.scrollTo(0, Math.max(0, y)), stop === 'hero' ? 0 : marks[stop]);

@@ -39,6 +39,11 @@ describe('director', () => {
     expect(direct(0, 0, { ...wide, words: Array(20).fill(box) }).words).toHaveLength(MAX_WORDS);
   });
 
+  it('puts the last ring where the page keeps room for it', () => {
+    expect(direct(1, 0, { ...tall, rest: [0, -0.3] }).shift[1]).toBeCloseTo(-0.3, 9);
+    expect(direct(1, 0, tall).shift[1]).toBeCloseTo(config.shots.at(-1)!.shift[1][1], 9);
+  });
+
   it('follows the page when it says where the eye belongs', () => {
     expect(direct(0, 0, { ...wide, anchor: [0.6, -0.1] }).shift).toEqual([0.6, -0.1]);
   });

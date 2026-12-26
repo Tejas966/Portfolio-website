@@ -4,7 +4,8 @@ import { accumulate, bloomDown, bloomUp, defocus, fullscreen, grade } from '../s
 import { eye } from '../shaders/eye';
 import { FIELD_LAYERS, fieldMap, fields, irisMap, lidMap } from '../shaders/iris';
 import { bake, createTarget, disposeTarget, draw, Program, type GL, type Target } from './gl';
-import { Matter, type Tier } from './matter';
+import { Matter } from './matter';
+import type { Rung, Tier } from '../quality';
 
 const BLOOM_LEVELS = 6;
 
@@ -38,6 +39,7 @@ export class Renderer {
   private bloom: Target[] = [];
   private samples = 0;
   private last?: SceneState;
+  private step = 1;
 
   constructor(private readonly gl: GL, tier: Tier) {
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('No float render targets');
@@ -58,7 +60,8 @@ export class Renderer {
 
   resize(width: number, height: number) {
     if (this.raw?.width === width && this.raw.height === height) return;
-    this.freeTargets();
+    const { gl } = this, before = this.history?.[0];
+    this.freeTargets(before);
     this.raw = createTarget(this.gl, width, height);
     this.lit = createTarget(this.gl, width, height);
     this.history = [createTarget(this.gl, width, height), createTarget(this.gl, width, height)];
@@ -67,6 +70,13 @@ export class Renderer {
       this.bloom.push(createTarget(this.gl, w, h));
     }
     this.samples = 0;
+    if (!before) return;
+    // Carry the finished picture over, so a change of resolution doesn't start again from noise.
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, before.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.history[0].fbo);
+    gl.blitFramebuffer(0, 0, before.width, before.height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+    disposeTarget(gl, before);
+    this.samples = 8;
   }
 
   /**
@@ -95,27 +105,31 @@ export class Renderer {
 
   private *setUp(all: Program[]): Generator<void, void> {
     const { gl } = this, { palette, iris, lids } = config;
-    all.forEach((p) => p.check());
-    const layers = this.drawFields();
-    yield;
+    let layers: WebGLTexture[] = [], made: WebGLTexture[] = [];
     const once = (p: Program, width: number, height: number, outputs: number, wrap: number, inputs?: WebGLTexture[]) => {
       p.use().f('uEmber', ...hexToLinear(palette.ember)).f('uBrass', ...hexToLinear(palette.brass))
         .f('uIce', ...hexToLinear(palette.ice)).f('uTeal', ...hexToLinear(palette.teal));
-      const made = bake(gl, p, width, height, outputs, wrap, inputs);
-      p.dispose();
-      return made;
+      made.push(...bake(gl, p, width, height, outputs, wrap, inputs));
     };
-    const irisMaps = once(this.iris, iris.mapWidth, iris.mapHeight, 2, gl.REPEAT, layers);
-    layers.forEach((t) => gl.deleteTexture(t));
-    this.field.dispose();
-    yield;
-    const lidMaps = once(this.lids, lids.mapSize, lids.mapSize, 1, gl.CLAMP_TO_EDGE);
-    yield;
-    this.matter.reset();
-    this.matter.rehearse();
-    yield;
-    this.matter.reset();
-    this.maps = [...irisMaps, ...lidMaps];
+    try {
+      all.forEach((p) => p.check());
+      layers = this.drawFields();
+      yield;
+      once(this.iris, iris.mapWidth, iris.mapHeight, 2, gl.REPEAT, layers);
+      yield;
+      once(this.lids, lids.mapSize, lids.mapSize, 1, gl.CLAMP_TO_EDGE);
+      yield;
+      this.matter.reset();
+      this.matter.rehearse();
+      yield;
+      this.matter.reset();
+      this.maps = made;
+      made = [];
+    } finally {
+      // Runs at the end, and also when the page is left half-way through.
+      [...layers, ...made].forEach((t) => gl.deleteTexture(t));
+      [this.field, this.iris, this.lids].forEach((p) => p.dispose());
+    }
   }
 
   /** The noise behind the iris, one small draw per field, four fields to a texture. Thrown away once the iris is drawn. */
@@ -148,7 +162,10 @@ export class Renderer {
     return layers;
   }
 
-  setTier(tier: Tier) { this.matter.dispose(); this.matter = new Matter(this.gl, tier); this.matter.reset(); }
+  setQuality({ tier, step }: Pick<Rung, 'tier' | 'step'>) { this.step = step; this.matter.setTier(tier); }
+
+  /** Forgets the running average, so that frames of a frozen moment add up to one clean picture. */
+  settle() { this.samples = 0; }
 
   /**
    * Renders one frame and moves matter on by `dt`. The ray-marched part gathers jittered samples over time:
@@ -179,7 +196,7 @@ export class Renderer {
       .f('uDistance', camera.distance)
       .f('uShift', ...state.shift)
       .f('uOpen', state.open).f('uLidMix', state.lids).f('uIris', state.iris).f('uCold', state.cold).f('uEye', state.eye).f('uMass', state.mass)
-      .f('uTime', time)
+      .f('uTime', time).f('uStep', this.step)
       .f('uEmber', ...hexToLinear(palette.ember)).f('uBrass', ...hexToLinear(palette.brass))
       .f('uIce', ...hexToLinear(palette.ice)).f('uTeal', ...hexToLinear(palette.teal));
     draw(gl, this.raw);
@@ -242,15 +259,17 @@ export class Renderer {
     return (turn + zoom) * unit + slide + change * 60;
   }
 
-  private freeTargets() {
-    [this.raw, this.lit, ...(this.history ?? []), ...this.bloom].forEach((t) => t && disposeTarget(this.gl, t));
+  private freeTargets(keep?: Target) {
+    [this.raw, this.lit, ...(this.history ?? []), ...this.bloom].forEach((t) => t && t !== keep && disposeTarget(this.gl, t));
     this.bloom = [];
   }
 
   dispose() {
+    if (this.stages) this.stages.return(); else [this.field, this.iris, this.lids].forEach((p) => p.dispose());
+    if (this.fence) this.gl.deleteSync(this.fence);
     this.freeTargets();
     this.matter.dispose();
-    if (this.maps) this.maps.forEach((t) => this.gl.deleteTexture(t)); else [this.field, this.iris, this.lids].forEach((p) => p.dispose());
+    this.maps?.forEach((t) => this.gl.deleteTexture(t));
     this.programs.forEach((p) => p.dispose());
     this.gl.deleteVertexArray(this.vao);
   }

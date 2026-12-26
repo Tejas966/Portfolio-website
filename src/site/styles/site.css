@@ -53,7 +53,28 @@ html:has(.cc) { background: #0b0b0d; color-scheme: dark; }
 /* The scene: fixed behind everything, never in the way of a click. */
 .cc main { position: relative; z-index: 1; }
 .cc-foot { position: relative; z-index: 1; }
-.cc-scene { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+.cc-scene { position: fixed; top: 0; left: 0; z-index: -1; width: 100%; height: 100vh; pointer-events: none; opacity: 0; transition: opacity .9s; }
+@supports (height: 1lvh) { .cc-scene { height: 100lvh; } } /* doesn't resize as a phone's address bar comes and goes */
+.cc-scene.is-live { opacity: 1; }
+/* Where the scene can't run, pictures of it (scripts/scene-posters.mjs). Fetched only when one of these rules applies. */
+.cc-eye, .cc-contact { position: relative; }
+:root.scene-still .cc-eye::before { content: ''; position: absolute; z-index: -1; left: 50%; top: 50%; width: 220%; aspect-ratio: 16 / 11; transform: translate(-50%, -50%); background: url('/images/scene/eye.webp') center / contain no-repeat; pointer-events: none; }
+:root.scene-still .cc-contact::before { content: ''; position: absolute; z-index: -1; right: 2%; top: 50%; width: min(48%, 60rem); aspect-ratio: 7 / 5; transform: translateY(-50%); background: url('/images/scene/rest.webp') center / contain no-repeat; pointer-events: none; }
+@media (max-width: 899px) { /* no room beside the words: the ring goes under them, as it does in the scene */
+  :root.scene-still .cc-contact::before { right: auto; left: 50%; top: auto; bottom: calc(var(--rest) / 2); width: min(84vw, 420px); transform: translate(-50%, 50%); }
+}
+:root.scene-still .cc-gap { background: center / contain no-repeat; }
+:root.scene-still .cc-gap--veto { background-image: url('/images/scene/veto.webp'); }
+:root.scene-still .cc-gap--rings { background-image: url('/images/scene/rings.webp'); }
+:root.scene-still .cc-gap--survey { background-image: url('/images/scene/survey.webp'); }
+:root.scene-still .cc-gap--sign { background-image: url('/images/scene/sign.webp'); }
+/* The scene dims itself behind words; a picture can't. So the header, which passes over all of them, brings its own dark. */
+:root.scene-still .cc-top { mix-blend-mode: normal; background: linear-gradient(var(--void) 62%, transparent); }
+:root.scene-short .cc-gap { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :root.scene-still :is(.cc-eye, .cc-contact)::before, :root.scene-still:not(.scene-short) .cc-gap { animation: cc-still .9s both; }
+}
+@keyframes cc-still { from { opacity: 0; } }
 /* Empty stretches where it plays its own moments. */
 .cc-gap { flex: none; width: 82vw; min-height: 100svh; pointer-events: none; }
 .cc-gap--sign { width: auto; height: 130svh; }
@@ -352,6 +373,8 @@ span.cc-foot__motion { text-decoration: none; cursor: default; }
   .cc-panel .cc-monitor { order: -1; margin: 0 0 28px; }
   .cc-panel__decision, .cc-panel__meta { display: none; }
   .cc-panel__ev > div:nth-child(n + 2) { display: none; }
+  /* Room under the words for the last ring. */
+  .cc-contact { --rest: clamp(190px, 32vw, 280px); padding-bottom: var(--rest); }
   .cs-body { grid-template-columns: 1fr; }
   .cs-toc { position: static; }
   .cs-toc ol { display: flex; flex-wrap: wrap; gap: 4px 0; border-left: 0; }
@@ -376,7 +399,6 @@ span.cc-foot__motion { text-decoration: none; cursor: default; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cc-gap { display: none; }
-  .cc-scene { position: absolute; height: 100svh; }
   .cc-hero__line { animation: none; }
   .dg-pipe__verdict { opacity: 1; transform: none; }
 }
@@ -386,6 +408,7 @@ span.cc-foot__motion { text-decoration: none; cursor: default; }
   .cc-reel__intro, .cc-panel { width: auto; min-height: 0; padding: 72px var(--gutter); border-left: 0; border-top: 1px solid var(--line); }
   .cc-reel__intro { border-top: 0; padding-bottom: 24px; }
   .cc-hint, .cc-chapters, .cc-gap { display: none; }
+  .cc-eye::before { content: ''; position: absolute; z-index: -1; left: 50%; top: 50%; width: 220%; aspect-ratio: 16 / 11; transform: translate(-50%, -50%); background: url('/images/scene/eye.webp') center / contain no-repeat; pointer-events: none; }
 }
 /* The visitor's own "Motion: off" (class set on <html> before first paint): same layout as reduced motion. */
 :root.motion-off .cc-hero__line { animation: none; }
@@ -393,7 +416,6 @@ span.cc-foot__motion { text-decoration: none; cursor: default; }
 :root.motion-off .cc-reel__intro, :root.motion-off .cc-panel { width: auto; min-height: 0; padding: 72px var(--gutter); border-left: 0; border-top: 1px solid var(--line); }
 :root.motion-off .cc-reel__intro { border-top: 0; padding-bottom: 24px; }
 :root.motion-off .cc-hint, :root.motion-off .cc-chapters, :root.motion-off .cc-gap { display: none; }
-:root.motion-off .cc-scene { position: absolute; height: 100svh; }
 
 /* Ruled lists: hovering one row quietly steps the others back. */
 @media (hover: hover) {

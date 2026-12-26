@@ -65,7 +65,39 @@ export class Program {
     gl.uniform1i(this.loc(name), unit);
     return this;
   }
-  dispose() { this.gl.deleteProgram(this.handle); }
+  dispose() {
+    if (!this.checked) this.shaders.forEach((s) => this.gl.deleteShader(s));
+    this.gl.deleteProgram(this.handle);
+  }
+}
+
+/** Asks the GPU how long its own work takes, one frame at a time, without ever waiting for the answer. */
+export class GpuClock {
+  private readonly ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null;
+  private query: WebGLQuery | null = null;
+  private running = false;
+  constructor(private readonly gl: GL) { this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); }
+
+  begin() {
+    if (!this.ext || this.query) return;
+    this.query = this.gl.createQuery();
+    if (!this.query) return;
+    this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, this.query);
+    this.running = true;
+  }
+  end() { if (this.ext && this.running) { this.gl.endQuery(this.ext.TIME_ELAPSED_EXT); this.running = false; } }
+
+  /** Milliseconds of a recent frame, once; null while there is nothing new. */
+  read(): number | null {
+    const { gl, ext, query } = this;
+    if (!ext || !query || this.running || !gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return null;
+    // Disjoint: the GPU changed speed or was taken away meanwhile, so the number means nothing.
+    const ms = gl.getParameter(ext.GPU_DISJOINT_EXT) ? null : (gl.getQueryParameter(query, gl.QUERY_RESULT) as number) / 1e6;
+    gl.deleteQuery(query);
+    this.query = null;
+    return ms;
+  }
+  dispose() { this.end(); if (this.query) this.gl.deleteQuery(this.query); this.query = null; }
 }
 
 /** Half-float colour target: enough range for highlights, and filterable everywhere WebGL2 can render to it. */

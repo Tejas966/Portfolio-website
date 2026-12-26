@@ -4,6 +4,9 @@ import { SURVEY_COUNT, SURVEY_FLAGGED, SURVEY_STRIDE } from '../formations';
 const n = (v: number) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 const { matter: m, iris, rings, survey, sign, rest, note } = config;
 
+/** One particle in three may show its ripple. */
+export const RIPPLE_STRIDE = 3;
+
 /** Shared by simulation and drawing. State codes and hash match ledger.ts. */
 const common = /* glsl */ `#version 300 es
 precision highp float;
@@ -39,11 +42,18 @@ vec3 birthplace(uint pair, uint g, float fresh) {
 
 export const matterInit = common + spawn + /* glsl */ `
 uniform float uSide;
+uniform sampler2D uPos, uVel;         // an older, smaller or larger population to carry over
+uniform int uKept, uOldSide;
 layout(location = 0) out vec4 oPos;   // xyz, seconds in the current state
 layout(location = 1) out vec4 oVel;   // xyz, state + 4 × generation
 void main() {
   ivec2 c = ivec2(gl_FragCoord.xy);
   uint index = uint(c.y) * uint(uSide) + uint(c.x), pair = index >> 1u;
+  if (int(index) < uKept) {
+    ivec2 old = ivec2(int(index) % uOldSide, int(index) / uOldSide);
+    oPos = texelFetch(uPos, old, 0); oVel = texelFetch(uVel, old, 0);
+    return;
+  }
   float half_ = (index & 1u) == 0u ? 1.0 : -1.0;
   // Open mid-story: some transactions are already settled, the rest are still on their way in.
   if (roll(pair, 0u, 1u) >= ${n(m.vetoRate)} && roll(pair, 0u, 9u) < ${n(m.settledAtStart)}) {
@@ -55,6 +65,20 @@ void main() {
     oPos = vec4(p * half_, roll(pair, 0u, 10u) * 4.0);
     oVel = vec4(vec3(0.0), PROPOSED);
   }
+}`;
+
+/** Carries the offsets of a population over to a new texture size; newcomers start with none. */
+export const matterCarry = common + /* glsl */ `
+uniform sampler2D uPos, uVel;
+uniform float uSide;
+uniform int uKept, uOldSide;
+layout(location = 0) out vec4 oPos;
+layout(location = 1) out vec4 oVel;
+void main() {
+  int index = int(gl_FragCoord.y) * int(uSide) + int(gl_FragCoord.x);
+  ivec2 old = ivec2(index % uOldSide, index / uOldSide);
+  oPos = index < uKept ? texelFetch(uPos, old, 0) : vec4(0.0);
+  oVel = index < uKept ? texelFetch(uVel, old, 0) : vec4(0.0);
 }`;
 
 export const matterStep = common + spawn + /* glsl */ `
@@ -248,7 +272,7 @@ void main() {
 /** Camera, light bending for points, and what stands in front of them. */
 const view = common + /* glsl */ `
 uniform sampler2D uPos, uVel;
-uniform float uSide, uDistance, uTime, uGain, uAperture, uFocus, uShare, uMass, uDust;
+uniform float uSide, uDistance, uTime, uGain, uAperture, uFocus, uMass, uDust;
 uniform vec2 uRes, uTan, uShift;
 uniform vec3 uCam, uRight, uUp, uForward;
 
@@ -267,7 +291,8 @@ vec2 bend(vec2 q, float behind) {
 export const matterVertex = view + /* glsl */ `
 uniform sampler2D uOff;
 uniform vec4 uForms;
-uniform float uNote, uPerPoint;
+uniform float uNote, uPerPoint, uJoined;
+uniform int uKnown;
 uniform vec3 uEmber, uBrass, uIce, uTeal, uVeto;
 uniform float uSparks;
 flat out vec3 vColor;
@@ -353,6 +378,7 @@ void main() {
   // Hidden by the hole's shadow.
   if (uMass > 0.3 && behind > 0.0 && length(q) < 2.6) lit = vec3(0.0);
   lit *= smoothstep(1.0, 4.0, depth);
+  if (gl_VertexID >= uKnown) lit *= uJoined;   // joining or leaving as quality changes
 
   vec2 screen = q / (uTan * depth) + uShift;
   // Focus. A minority of points take the full blur circle: they become bokeh, the rest stay finer.
@@ -396,7 +422,8 @@ flat out float vAge, vAmp;
 flat out vec3 vNormal, vCentre;
 void main() {
   // Every ripple belongs to a real particle that is being checked right now.
-  int index = int(float(gl_VertexID) / uShare), side = int(uSide);
+  // Always the same ones, so none appear or vanish when the particle count changes.
+  int index = gl_VertexID * ${RIPPLE_STRIDE}, side = int(uSide);
   ivec2 c = ivec2(index % side, index / side);
   vec4 P = texelFetch(uPos, c, 0), V = texelFetch(uVel, c, 0);
   if (stateOf(V.w) != CHECKED) { hide(); vAge = 0.0; vAmp = 0.0; vNormal = vCentre = vec3(0.0); return; }

@@ -8,8 +8,8 @@ import InvariantCanvas from '../../scene/InvariantCanvas';
 const numerals = ['I', 'II', 'III', 'IV'];
 
 /** An empty stretch of page. The scene plays its own moments here, so it never has to compete with the words. */
-function Gap({ sign }: { sign?: boolean }) {
-  return <div className={sign ? 'cc-gap cc-gap--sign' : 'cc-gap'} aria-hidden="true" />;
+function Gap({ scene }: { scene: 'veto' | 'rings' | 'survey' | 'sign' }) {
+  return <div className={`cc-gap cc-gap--${scene}`} aria-hidden="true" />;
 }
 
 function Hero() {
@@ -116,7 +116,7 @@ function ChapterReel() {
         </div>
         {projects.map((p, i) => (
           <Fragment key={p.slug}>
-          <Gap />
+          <Gap scene={(['veto', 'rings', 'survey'] as const)[i]} />
           <article className={p.monitor ? 'cc-panel cc-panel--media' : 'cc-panel'} style={{ ['--chap' as string]: p.color }} aria-labelledby={`panel-${p.slug}`}>
             <span className="cc-panel__num" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
             <div className="cc-panel__text">
@@ -370,7 +370,7 @@ export default function Home() {
       <Hero />
       <ChapterReel />
       <SideRooms />
-      <Gap sign />
+      <Gap scene="sign" />
       <About />
       <Toolkit />
       <Record />

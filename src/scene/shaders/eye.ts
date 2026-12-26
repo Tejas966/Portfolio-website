@@ -11,7 +11,7 @@ in vec2 vUv;
 out vec4 o;
 uniform vec2 uRes, uJitter, uLens, uTan, uShift;
 uniform vec3 uCam, uRight, uUp, uForward, uEmber, uBrass, uIce, uTeal;
-uniform float uDistance, uOpen, uTime, uLidMix, uIris, uCold, uEye, uMass;
+uniform float uDistance, uOpen, uTime, uStep, uLidMix, uIris, uCold, uEye, uMass;
 uniform sampler2D uWarm, uRest, uLids;
 
 const float FAR = ${n(ray.farRadius)};
@@ -120,7 +120,7 @@ void main() {
       float r2 = dot(x, x), r = sqrt(r2);
       if (r < 1.0) { captured = true; break; }
       if (r > FAR * 1.01 && dot(x, v) > 0.0) break;
-      float dt = max(${n(ray.minStep)}, ${n(ray.stepScale)} * r * mix(${n(ray.nearScale)}, 1.0, smoothstep(2.0, 5.0, r)));
+      float dt = max(${n(ray.minStep)}, ${n(ray.stepScale)} * uStep * r * mix(${n(ray.nearScale)}, 1.0, smoothstep(2.0, 5.0, r)));
       vec3 from = x;
       v += x * (-1.5 * h2 / (r2 * r2 * r)) * dt * 0.5;
       x += v * dt;
