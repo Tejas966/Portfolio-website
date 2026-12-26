@@ -74,9 +74,9 @@ export const person = {
     'I build AI systems that are allowed to act, and then engineer what they’re allowed to do: the rules engines, evals, grounding checks and fallbacks that make a model safe to put in charge of something.',
   about: [
     'I’m a third-year Computer Engineering student in India. Most of what I build sits where language models meet systems that have to keep working when the model is wrong.',
-    'In one project a small Gemma model runs a horror escape room, and a solvability checker vetoes any move that would trap the player. In another, Gemini may explain a company’s financials only with numbers my Python engine has already calculated. In my Smart India Hackathon work, every point of a risk score traces back to a formula and a sentence.',
-    'I build with AI coding agents (Claude Code and Google Antigravity), and the commit histories say so. I write the design documents, choose the architecture, define the evals and rules, and review what ships. A lot of the code itself is agent-written.',
-    'Alongside engineering I did BITSoM × Masai School’s six-month online FinTech programme: CAPM and DCF valuation, credit-risk models and payment reconciliation. Where that meets backend AI is what interests me most: agentic systems for finance that know when a decision should go to a human.',
+    'My projects share one habit: nothing gets the last word without a reason you can check. In The Room That Fights Back, a rules engine blocks any AI move that would trap the player. In FundamentalX, the AI can only use numbers my own engine has calculated. In my Smart India Hackathon project, every risk score shows how it was reached.',
+    'I work with AI coding agents, Claude Code and Google Antigravity, and they write a lot of the code. The design, the architecture, the rules and evals, and the final review are my job.',
+    'I also did a six-month online FinTech programme with BITSoM × Masai School, covering valuation, credit risk and payment reconciliation. Finance and backend AI together interest me most: agents that know when to hand a decision to a person.',
   ],
   interests: ['LLM guardrails & evals', 'Backend APIs', 'Quantitative finance', 'Agentic systems'],
 };
