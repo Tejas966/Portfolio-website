@@ -82,7 +82,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           <MotionToggle />
         </span>
         <p className="cc-foot__colophon">
-          Built with React, GSAP and Lenis. The eye is about 130 lines of Canvas 2D, no WebGL. Set in Bricolage Grotesque and Geist.
+          Built with React, GSAP and Lenis. The scene is hand-written WebGL2, with no 3D library. Set in Bricolage Grotesque and Geist.
           Prerendered, so it reads fine without JavaScript, and it respects reduced-motion settings.
         </p>
       </footer>
